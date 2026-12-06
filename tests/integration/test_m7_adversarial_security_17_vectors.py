@@ -394,6 +394,15 @@ def test_explicit_acceptance_matrix_and_studio_journey(db, tmp_path, monkeypatch
             delivered.append((chat, payload))
             return PublishReceipt("matrix-message")
 
+    expect(
+        send(
+            a,
+            "PUT",
+            "/security/consents",
+            {"provider_scope": "TELEGRAM_MESSENGER", "is_granted": True, "consent_version": "1.0"},
+        ),
+        200,
+    )
     dispatcher = Dispatcher(
         worker_url(db), "matrix", settings.VAULT, connectors={"TELEGRAM": Connector}
     )
