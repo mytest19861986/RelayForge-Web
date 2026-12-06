@@ -589,7 +589,8 @@ def revoke_secret(request, wsId: UUID, secretId: UUID):
     return ack(request, identifier=secretId)
 
 
-from relayforge.web import tickets_m9
+from relayforge.web import orders_m9, tickets_m9
 
 api.add_router("", tickets_m9.router)
+api.add_router("", orders_m9.router)
 tickets_m9.register_operator_ticket_routes(api, operator_auth)

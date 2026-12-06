@@ -116,9 +116,18 @@ CONSENT_SCOPES = {
 }
 
 
+DEFAULT_GRANTS = {
+    "allow_source": True,
+    "allow_destination": True,
+    "allow_orders": False,
+    "allow_notification": True,
+}
+
+
 def require_tenant_grant(tenant_id, column: str):
     row = first(f"SELECT {column} FROM app.tenant_capability_grants WHERE tenant_id = %s", (tenant_id,))
-    if row is not None and not row[column]:
+    allowed = bool(row[column]) if row is not None else DEFAULT_GRANTS[column]
+    if not allowed:
         raise ProblemError(403)
 
 

@@ -8,6 +8,7 @@ export const views = [
   ["drafts","پیش‌نویس، پیش‌نمایش مقصد و انتشار","/drafts"],
   ["delivery","صف تحویل و میز آشتی UNCERTAIN","/deliveries"],
   ["support","پشتیبانی و تیکت‌ها","/tickets"],
+  ["shop","فروشگاه و سفارش‌ها","/shop/orders"],
   ["operations","عملیات، ممیزی و پشتیبان مستأجر","/audit-events"],
 ];
 const field = (name,label,kind="text",optional=false) => [name,label,kind,optional];
