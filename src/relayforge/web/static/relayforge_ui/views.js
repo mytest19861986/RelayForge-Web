@@ -7,6 +7,7 @@ export const views = [
   ["ai","تنظیمات هوش مصنوعی و بودجه","/ai/providers"],
   ["drafts","پیش‌نویس، پیش‌نمایش مقصد و انتشار","/drafts"],
   ["delivery","صف تحویل و میز آشتی UNCERTAIN","/deliveries"],
+  ["support","پشتیبانی و تیکت‌ها","/tickets"],
   ["operations","عملیات، ممیزی و پشتیبان مستأجر","/audit-events"],
 ];
 const field = (name,label,kind="text",optional=false) => [name,label,kind,optional];

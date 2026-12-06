@@ -587,3 +587,9 @@ def revoke_secret(request, wsId: UUID, secretId: UUID):
         raise ProblemError(404)
     audit(request, "SECRET_REVOKED", "SECRET", secretId, workspace=wsId)
     return ack(request, identifier=secretId)
+
+
+from relayforge.web import tickets_m9
+
+api.add_router("", tickets_m9.router)
+tickets_m9.register_operator_ticket_routes(api, operator_auth)

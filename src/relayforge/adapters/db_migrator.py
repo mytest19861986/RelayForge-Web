@@ -29,6 +29,7 @@ M6_VERSION = "0007_m6_ops_and_backups"
 M8_VERSION = "0008_m8_ui_operator_support"
 M9_VERSION = "0009_m9_messenger_consents"
 M9_OP_VERSION = "0010_m9_operator_sessions_and_grants"
+M9_TICKETS_VERSION = "0011_m9_support_tickets"
 MIGRATIONS = (
     (VERSION, CONTRACTS_DIR / "database_schema.sql"),
     (M1_VERSION, CONTRACTS_DIR.parents[1] / "migrations" / f"{M1_VERSION}.sql"),
@@ -40,6 +41,7 @@ MIGRATIONS = (
     (M8_VERSION, CONTRACTS_DIR.parents[1] / "migrations" / f"{M8_VERSION}.sql"),
     (M9_VERSION, CONTRACTS_DIR.parents[1] / "migrations" / f"{M9_VERSION}.sql"),
     (M9_OP_VERSION, CONTRACTS_DIR.parents[1] / "migrations" / f"{M9_OP_VERSION}.sql"),
+    (M9_TICKETS_VERSION, CONTRACTS_DIR.parents[1] / "migrations" / f"{M9_TICKETS_VERSION}.sql"),
 )
 
 

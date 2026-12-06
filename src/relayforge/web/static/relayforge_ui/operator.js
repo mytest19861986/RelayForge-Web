@@ -119,13 +119,16 @@ export function mountOperator(status) {
   listLink.href = "#tenants";
   listLink.setAttribute("aria-current", "page");
   listLink.append(icon(0), document.createTextNode("مدیریت مستأجرها"));
+  const ticketsLink = el("a", null);
+  ticketsLink.href = "#tickets";
+  ticketsLink.append(icon(9), document.createTextNode("تیکت‌های پشتیبانی"));
   const createBtnNav = el("a", null);
   createBtnNav.href = "#create";
   createBtnNav.append(icon(1), document.createTextNode("ایجاد مستأجر جدید"));
   const exitLink = el("a", null);
   exitLink.href = "#exit";
   exitLink.append(icon(11), document.createTextNode("خروج از پنل"));
-  sideNav.append(listLink, createBtnNav, exitLink);
+  sideNav.append(listLink, ticketsLink, createBtnNav, exitLink);
   side.append(sideNav);
 
   const centerCol = el("div", null, "stack");
@@ -167,6 +170,65 @@ export function mountOperator(status) {
   listLink.onclick = e => {
     e.preventDefault();
     refresh().catch(err => status(err.message));
+  };
+  async function loadOperatorTickets() {
+    const res = await api("/tickets");
+    const items = res.items || [];
+    tableHost.replaceChildren(
+      items.length
+        ? table(
+            [
+              ["مستأجر", "tenant_name"],
+              ["موضوع", "subject"],
+              ["وضعیت", it => statusPill(it.status)],
+              ["بروزرسانی", it => date(it.updated_at)],
+              ["عملیات", it => button("پاسخ / وضعیت", () => openOperatorTicket(it.id).catch(err => status(err.message)), "btn-outline btn-sm")],
+            ],
+            items,
+          )
+        : el("p", "تیکتی برای رسیدگی وجود ندارد.", "empty"),
+    );
+  }
+  async function openOperatorTicket(id) {
+    const tk = await api("/tickets/" + encodeURIComponent(id));
+    const msgs = el("div", null, "stack");
+    for (const m of tk.messages || []) {
+      const box = el("div", null, "notice");
+      box.append(el("strong", (m.author_role === "OPERATOR" ? "اپراتور" : "کاربر") + " — " + date(m.created_at)), el("p", m.body_text));
+      msgs.append(box);
+    }
+    const form = el("form", null, "stack");
+    const area = el("textarea");
+    area.rows = 3;
+    area.placeholder = "پاسخ اپراتور...";
+    const sel = el("select");
+    for (const st of ["WAITING_CUSTOMER", "IN_PROGRESS", "OPEN", "CLOSED"]) {
+      const opt = el("option", st);
+      opt.value = st;
+      if (st === tk.status) opt.selected = true;
+      sel.append(opt);
+    }
+    form.append(area, sel, button("ارسال پاسخ و ذخیره وضعیت", null, "btn-primary"));
+    form.onsubmit = async e => {
+      e.preventDefault();
+      try {
+        if (area.value.trim()) {
+          await api("/tickets/" + encodeURIComponent(id) + "/reply", "POST", { message: area.value.trim(), status: sel.value });
+        } else {
+          await api("/tickets/" + encodeURIComponent(id) + "/status", "PATCH", { status: sel.value });
+        }
+        status("تیکت به‌روزرسانی شد.");
+        await loadOperatorTickets();
+        await openOperatorTicket(id);
+      } catch (err) {
+        status(err.message);
+      }
+    };
+    quotaHost.replaceChildren(card("تیکت: " + tk.subject, statusPill(tk.status), msgs, form));
+  }
+  ticketsLink.onclick = e => {
+    e.preventDefault();
+    loadOperatorTickets().catch(err => status(err.message));
   };
   exitLink.onclick = async e => {
     e.preventDefault();
