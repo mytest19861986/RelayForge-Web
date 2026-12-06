@@ -7,12 +7,15 @@ from django.views.decorators.http import require_safe
 
 ASSETS = Path(__file__).parent / "static" / "relayforge_ui"
 FILES = {
-    "index.html": "text/html",
-    "studio.css": "text/css",
-    "studio.js": "text/javascript",
-    "views.js": "text/javascript",
-    "components.js": "text/javascript",
-    "operator.js": "text/javascript",
+    "index.html": "text/html; charset=utf-8",
+    "studio.css": "text/css; charset=utf-8",
+    "studio.js": "text/javascript; charset=utf-8",
+    "views.js": "text/javascript; charset=utf-8",
+    "components.js": "text/javascript; charset=utf-8",
+    "operator.js": "text/javascript; charset=utf-8",
+    "Vazirmatn-Regular.woff2": "font/woff2",
+    "Vazirmatn-Bold.woff2": "font/woff2",
+    "Vazirmatn-OFL.txt": "text/plain; charset=utf-8",
 }
 
 
@@ -42,5 +45,5 @@ def asset(request, filename):
     if filename not in FILES:
         raise Http404
     return FileResponse(
-        (ASSETS / filename).open("rb"), content_type=FILES[filename] + "; charset=utf-8"
+        (ASSETS / filename).open("rb"), content_type=FILES[filename]
     )
