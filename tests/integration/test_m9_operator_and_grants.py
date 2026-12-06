@@ -70,7 +70,7 @@ def test_four_independent_grants_audit_and_consent_regression(db, monkeypatch):
             ):
                 calls.append("test_publish")
                 return SimpleNamespace(remote_message_id="mock-1")
-        return _wrap
+        return _Fake
 
     for k, cls in list(destinations_m2.CONNECTORS.items()):
         monkeypatch.setitem(destinations_m2.CONNECTORS, k, _wrap(cls))
