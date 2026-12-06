@@ -130,7 +130,8 @@ def reply_workspace_ticket(request, wsId: UUID, ticketId: UUID, data: TicketRepl
             (msg_id, tenant_id, ticketId, author, data.message.strip()),
         )
         rows(
-            "UPDATE app.support_tickets SET status = %s, updated_at = clock_timestamp() WHERE id = %s",
+            "UPDATE app.support_tickets SET status = %s, updated_at = clock_timestamp() "
+            "WHERE id = %s",
             (next_status, ticketId),
         )
         audit(request, "TICKET_USER_REPLIED", "SUPPORT_TICKET", ticketId, workspace=wsId)
@@ -143,7 +144,8 @@ def register_operator_ticket_routes(api, operator_auth):
         items = rows(
             """
             SELECT tk.id, tk.tenant_id, tk.workspace_id, tk.subject, tk.status,
-                   tk.created_at, tk.updated_at, t.slug AS tenant_slug, t.display_name AS tenant_name
+                   tk.created_at, tk.updated_at, t.slug AS tenant_slug,
+                   t.display_name AS tenant_name
             FROM app.support_tickets tk
             JOIN app.tenants t ON t.id = tk.tenant_id
             WHERE (%s = '' OR tk.status = %s)
@@ -160,7 +162,8 @@ def register_operator_ticket_routes(api, operator_auth):
         ticket = first(
             """
             SELECT tk.id, tk.tenant_id, tk.workspace_id, tk.subject, tk.status,
-                   tk.created_at, tk.updated_at, t.slug AS tenant_slug, t.display_name AS tenant_name
+                   tk.created_at, tk.updated_at, t.slug AS tenant_slug,
+                   t.display_name AS tenant_name
             FROM app.support_tickets tk
             JOIN app.tenants t ON t.id = tk.tenant_id
             WHERE tk.id = %s
@@ -207,7 +210,8 @@ def register_operator_ticket_routes(api, operator_auth):
                 using=OPERATOR,
             )
             rows(
-                "UPDATE app.support_tickets SET status = %s, updated_at = clock_timestamp() WHERE id = %s",
+                "UPDATE app.support_tickets SET status = %s, "
+                "updated_at = clock_timestamp() WHERE id = %s",
                 (next_status, ticketId),
                 using=OPERATOR,
             )
@@ -218,7 +222,11 @@ def register_operator_ticket_routes(api, operator_auth):
                 "SUPPORT_TICKET",
                 ticketId,
                 workspace=ticket["workspace_id"],
-                details={"actor": actor, "before_status": ticket["status"], "after_status": next_status},
+                details={
+                    "actor": actor,
+                    "before_status": ticket["status"],
+                    "after_status": next_status,
+                },
                 using=OPERATOR,
             )
         return JsonResponse(ack(request, id=msg_id, status=next_status), status=201)
@@ -236,7 +244,8 @@ def register_operator_ticket_routes(api, operator_auth):
                 raise ProblemError(404)
             set_context(ticket["tenant_id"], using=OPERATOR)
             rows(
-                "UPDATE app.support_tickets SET status = %s, updated_at = clock_timestamp() WHERE id = %s",
+                "UPDATE app.support_tickets SET status = %s, "
+                "updated_at = clock_timestamp() WHERE id = %s",
                 (data.status, ticketId),
                 using=OPERATOR,
             )
@@ -247,7 +256,11 @@ def register_operator_ticket_routes(api, operator_auth):
                 "SUPPORT_TICKET",
                 ticketId,
                 workspace=ticket["workspace_id"],
-                details={"actor": actor, "before_status": ticket["status"], "after_status": data.status},
+                details={
+                    "actor": actor,
+                    "before_status": ticket["status"],
+                    "after_status": data.status,
+                },
                 using=OPERATOR,
             )
         return ack(request, id=ticketId, status=data.status)

@@ -104,7 +104,8 @@ def update_product(request, wsId: UUID, productId: UUID, data: ProductUpdate):
     require_workspace(wsId)
     with transaction.atomic():
         cur = first(
-            "SELECT id, title, unit_price_rial, is_active FROM app.shop_products WHERE id = %s AND workspace_id = %s FOR UPDATE",
+            "SELECT id, title, unit_price_rial, is_active FROM app.shop_products "
+            "WHERE id = %s AND workspace_id = %s FOR UPDATE",
             (productId, wsId),
         )
         if not cur:
@@ -117,7 +118,9 @@ def update_product(request, wsId: UUID, productId: UUID, data: ProductUpdate):
             """,
             (
                 data.title.strip() if data.title is not None else cur["title"],
-                data.unit_price_rial if data.unit_price_rial is not None else cur["unit_price_rial"],
+                data.unit_price_rial
+                if data.unit_price_rial is not None
+                else cur["unit_price_rial"],
                 data.is_active if data.is_active is not None else cur["is_active"],
                 productId,
             ),
@@ -132,7 +135,8 @@ def list_orders(request, wsId: UUID):
     require_workspace(wsId)
     items = rows(
         """
-        SELECT id, customer_name, customer_contact, status, total_amount_rial, receipt_note, created_at, updated_at
+        SELECT id, customer_name, customer_contact, status, total_amount_rial,
+               receipt_note, created_at, updated_at
         FROM app.shop_orders
         WHERE workspace_id = %s
         ORDER BY created_at DESC, id DESC
@@ -151,53 +155,78 @@ def create_order(request, wsId: UUID, data: OrderCreate):
     tenant_id = request.tenant["tenant_id"]
     with transaction.atomic():
         existing = first(
-            "SELECT id, status, total_amount_rial FROM app.shop_orders WHERE workspace_id = %s AND idempotency_key = %s",
+            "SELECT id, status, total_amount_rial FROM app.shop_orders "
+            "WHERE workspace_id = %s AND idempotency_key = %s",
             (wsId, idem),
         )
         if existing:
             return JsonResponse(
-                ack(request, id=existing["id"], status=existing["status"], total_amount_rial=existing["total_amount_rial"], idempotent_replay=True),
+                ack(
+                    request,
+                    id=existing["id"],
+                    status=existing["status"],
+                    total_amount_rial=existing["total_amount_rial"],
+                    idempotent_replay=True,
+                ),
                 status=200,
             )
         resolved = []
         total = 0
         for item in data.items:
             prod = first(
-                "SELECT id, title, unit_price_rial, is_active FROM app.shop_products WHERE id = %s AND workspace_id = %s",
+                "SELECT id, title, unit_price_rial, is_active FROM app.shop_products "
+                "WHERE id = %s AND workspace_id = %s",
                 (item.product_id, wsId),
             )
             if not prod or not prod["is_active"]:
                 raise ProblemError(404)
             line_total = int(prod["unit_price_rial"]) * int(item.quantity)
             total += line_total
-            resolved.append((prod["id"], prod["title"], int(prod["unit_price_rial"]), int(item.quantity), line_total))
+            resolved.append(
+                (prod["id"], prod["title"], int(prod["unit_price_rial"]),
+                 int(item.quantity), line_total)
+            )
         order_id = uuid4()
         rows(
             """
             INSERT INTO app.shop_orders
-                (id, tenant_id, workspace_id, idempotency_key, customer_name, customer_contact, status, total_amount_rial)
+                (id, tenant_id, workspace_id, idempotency_key, customer_name,
+                 customer_contact, status, total_amount_rial)
             VALUES (%s, %s, %s, %s, %s, %s, 'PROFORMA', %s)
             """,
-            (order_id, tenant_id, wsId, idem, data.customer_name.strip(), data.customer_contact.strip(), total),
+            (order_id, tenant_id, wsId, idem, data.customer_name.strip(),
+             data.customer_contact.strip(), total),
         )
         for pid, title_snap, price_snap, qty, line_total in resolved:
             rows(
                 """
                 INSERT INTO app.shop_order_items
-                    (id, tenant_id, order_id, product_id, product_title_snapshot, unit_price_snapshot_rial, quantity, line_total_rial)
+                    (id, tenant_id, order_id, product_id, product_title_snapshot,
+                     unit_price_snapshot_rial, quantity, line_total_rial)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (uuid4(), tenant_id, order_id, pid, title_snap, price_snap, qty, line_total),
             )
         rows(
             """
-            INSERT INTO app.shop_order_history (id, tenant_id, order_id, from_status, to_status, actor_role, note)
+            INSERT INTO app.shop_order_history
+                (id, tenant_id, order_id, from_status, to_status, actor_role, note)
             VALUES (%s, %s, %s, NULL, 'PROFORMA', %s, 'صدور پیش‌فاکتور اولیه')
             """,
             (uuid4(), tenant_id, order_id, request.tenant["role"]),
         )
-        audit(request, "SHOP_ORDER_CREATED", "SHOP_ORDER", order_id, workspace=wsId, details={"total_amount_rial": total})
-    return JsonResponse(ack(request, id=order_id, status="PROFORMA", total_amount_rial=total), status=201)
+        audit(
+            request,
+            "SHOP_ORDER_CREATED",
+            "SHOP_ORDER",
+            order_id,
+            workspace=wsId,
+            details={"total_amount_rial": total},
+        )
+    return JsonResponse(
+        ack(request, id=order_id, status="PROFORMA", total_amount_rial=total),
+        status=201,
+    )
 
 
 @router.get("/workspaces/{wsId}/shop/orders/{orderId}")
@@ -206,7 +235,8 @@ def get_order(request, wsId: UUID, orderId: UUID):
     require_workspace(wsId)
     order = first(
         """
-        SELECT id, customer_name, customer_contact, status, total_amount_rial, receipt_note, created_at, updated_at
+        SELECT id, customer_name, customer_contact, status, total_amount_rial,
+               receipt_note, created_at, updated_at
         FROM app.shop_orders WHERE id = %s AND workspace_id = %s
         """,
         (orderId, wsId),
@@ -215,7 +245,8 @@ def get_order(request, wsId: UUID, orderId: UUID):
         raise ProblemError(404)
     order["items"] = rows(
         """
-        SELECT id, product_id, product_title_snapshot, unit_price_snapshot_rial, quantity, line_total_rial
+        SELECT id, product_id, product_title_snapshot, unit_price_snapshot_rial,
+               quantity, line_total_rial
         FROM app.shop_order_items WHERE order_id = %s ORDER BY id ASC
         """,
         (orderId,),
@@ -245,12 +276,14 @@ def submit_receipt(request, wsId: UUID, orderId: UUID, data: ReceiptInput):
         if cur["status"] != "PROFORMA":
             raise ProblemError(409)
         rows(
-            "UPDATE app.shop_orders SET status = 'RECEIPT_SUBMITTED', receipt_note = %s, updated_at = clock_timestamp() WHERE id = %s",
+            "UPDATE app.shop_orders SET status = 'RECEIPT_SUBMITTED', receipt_note = %s, "
+            "updated_at = clock_timestamp() WHERE id = %s",
             (data.receipt_note.strip(), orderId),
         )
         rows(
             """
-            INSERT INTO app.shop_order_history (id, tenant_id, order_id, from_status, to_status, actor_role, note)
+            INSERT INTO app.shop_order_history
+                (id, tenant_id, order_id, from_status, to_status, actor_role, note)
             VALUES (%s, %s, %s, 'PROFORMA', 'RECEIPT_SUBMITTED', %s, %s)
             """,
             (uuid4(), tenant_id, orderId, request.tenant["role"], data.receipt_note.strip()),
@@ -280,10 +313,12 @@ def update_order_status(request, wsId: UUID, orderId: UUID, data: OrderStatusInp
         )
         rows(
             """
-            INSERT INTO app.shop_order_history (id, tenant_id, order_id, from_status, to_status, actor_role, note)
+            INSERT INTO app.shop_order_history
+                (id, tenant_id, order_id, from_status, to_status, actor_role, note)
             VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
-            (uuid4(), tenant_id, orderId, cur["status"], data.status, request.tenant["role"], data.note.strip()),
+            (uuid4(), tenant_id, orderId, cur["status"], data.status,
+             request.tenant["role"], data.note.strip()),
         )
         audit(
             request,
