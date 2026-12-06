@@ -187,6 +187,32 @@ class Dispatcher:
         if not active or not delivery or not secret or delivery["platform"] not in self.connectors:
             self._finish(conn, task, "FAILED", "PERMANENT_ERROR", code="DESTINATION_UNAVAILABLE")
             return None
+        grant = conn.execute(
+            "SELECT allow_destination FROM app.tenant_capability_grants WHERE tenant_id = %s",
+            (task["tenant_id"],),
+        ).fetchone()
+        if grant is not None and not grant["allow_destination"]:
+            self._finish(conn, task, "FAILED", "PERMANENT_ERROR",
+                         code="TENANT_DESTINATION_GRANT_REVOKED")
+            return None
+        scope_map = {
+            "TELEGRAM": "TELEGRAM_MESSENGER",
+            "BALE": "BALE_MESSENGER",
+            "EITAA": "EITAA_MESSENGER",
+            "RUBIKA": "RUBIKA_MESSENGER",
+            "SOROUSH": "SOROUSH_MESSENGER",
+        }
+        provider_scope = scope_map.get(delivery["platform"])
+        if provider_scope:
+            consent = conn.execute(
+                "SELECT is_granted FROM app.external_consents "
+                "WHERE workspace_id = %s AND provider_scope = %s",
+                (task["workspace_id"], provider_scope),
+            ).fetchone()
+            if not consent or not consent["is_granted"]:
+                self._finish(conn, task, "FAILED", "PERMANENT_ERROR",
+                             code="PROVIDER_CONSENT_REVOKED")
+                return None
         try:
             token = self.vault.decrypt_secret(**secret)
         except (SecretRevokedError, TenantKeyShreddedError, InvalidTag, ValueError, TypeError):
