@@ -10,7 +10,7 @@ from django.db import DatabaseError, transaction
 from django.http import JsonResponse
 from ninja import NinjaAPI
 from ninja.errors import HttpError, ValidationError
-from ninja.security import HttpBearer, SessionAuth
+from ninja.security import SessionAuth
 
 from relayforge.adapters.db_migrator import MIGRATIONS
 from relayforge.core.security import mask_secret_preview, scrub_sensitive_text
@@ -22,11 +22,13 @@ from relayforge.web import (
     learning_m4,
     media_m5,
     ops_m6,
+    orders_m9,
     routes_m2,
     routes_m3,
     schemas,
     studio_m4,
     styles_m4,
+    tickets_m9,
 )
 from relayforge.web.db import audit, first, lock_tenant, rows, set_context
 from relayforge.web.endpoints import ack, page, require_permission, require_workspace
@@ -55,7 +57,8 @@ class OperatorBearerAuth:
         raw = request.COOKIES.get(operator_cookie_name(request), "")
         if raw and len(raw) <= 128:
             row = first(
-                "SELECT id, actor FROM app.operator_sessions WHERE token_hash = %s AND revoked_at IS NULL AND expires_at > clock_timestamp()",
+                "SELECT id, actor FROM app.operator_sessions "
+                "WHERE token_hash = %s AND revoked_at IS NULL AND expires_at > clock_timestamp()",
                 (sha256(raw),),
                 using=OPERATOR,
             )
@@ -220,7 +223,7 @@ def provision(request, data: schemas.Provision):
         rows("""
             INSERT INTO app.users (id, email, display_name, password_hash_argon2id)
             VALUES (%s, %s, %s, %s)
-        """, (user_id, data.owner_email.lower(), data.owner_display_name, password_hash),
+        """, (user_id, data.owner_email.lower(), data.owner_display_name, password_hash)
              using=OPERATOR)
         rows("""
             INSERT INTO app.tenant_memberships (id, tenant_id, user_id, role)
@@ -241,12 +244,16 @@ def provision(request, data: schemas.Provision):
 
 def _tenant_grants(tenant_id):
     row = first(
-        "SELECT allow_source, allow_destination, allow_orders, allow_notification FROM app.tenant_capability_grants WHERE tenant_id = %s",
+        "SELECT allow_source, allow_destination, allow_orders, allow_notification "
+        "FROM app.tenant_capability_grants WHERE tenant_id = %s",
         (tenant_id,),
         using=OPERATOR,
     )
     if not row:
-        return {"allow_source": True, "allow_destination": True, "allow_orders": False, "allow_notification": True}
+        return {
+            "allow_source": True, "allow_destination": True,
+            "allow_orders": False, "allow_notification": True,
+        }
     return {
         "allow_source": bool(row["allow_source"]),
         "allow_destination": bool(row["allow_destination"]),
@@ -272,7 +279,8 @@ def operator_login(request, data: schemas.OperatorLogin):
             using=OPERATOR,
         )
         rows(
-            "INSERT INTO app.operator_sessions (id, token_hash, actor, expires_at) VALUES (%s, %s, %s, clock_timestamp() + interval '1 hour')",
+            "INSERT INTO app.operator_sessions (id, token_hash, actor, expires_at) "
+            "VALUES (%s, %s, %s, clock_timestamp() + interval '1 hour')",
             (session_id, sha256(raw), "operator"),
             using=OPERATOR,
         )
@@ -290,7 +298,8 @@ def operator_logout(request):
     if raw:
         with transaction.atomic(using=OPERATOR):
             rows(
-                "UPDATE app.operator_sessions SET revoked_at = clock_timestamp() WHERE token_hash = %s",
+                "UPDATE app.operator_sessions SET revoked_at = clock_timestamp() "
+                "WHERE token_hash = %s",
                 (sha256(raw),),
                 using=OPERATOR,
             )
@@ -317,7 +326,8 @@ def update_tenant_grants(request, tenantId: UUID, data: schemas.TenantGrants):
         before = _tenant_grants(tenantId)
         rows("""
             INSERT INTO app.tenant_capability_grants
-                (tenant_id, allow_source, allow_destination, allow_orders, allow_notification, updated_at)
+                (tenant_id, allow_source, allow_destination, allow_orders,
+                 allow_notification, updated_at)
             VALUES (%s, %s, %s, %s, %s, clock_timestamp())
             ON CONFLICT (tenant_id) DO UPDATE SET
                 allow_source = EXCLUDED.allow_source,
@@ -325,7 +335,8 @@ def update_tenant_grants(request, tenantId: UUID, data: schemas.TenantGrants):
                 allow_orders = EXCLUDED.allow_orders,
                 allow_notification = EXCLUDED.allow_notification,
                 updated_at = clock_timestamp()
-        """, (tenantId, data.allow_source, data.allow_destination, data.allow_orders, data.allow_notification), using=OPERATOR)
+        """, (tenantId, data.allow_source, data.allow_destination, data.allow_orders,
+              data.allow_notification), using=OPERATOR)
         request.tenant = {"tenant_id": tenantId, "role": "OPERATOR"}
         audit(
             request,
@@ -346,6 +357,7 @@ def plan_quotas(request, tenantId: UUID, data: schemas.PlanQuotas):
         if not first("SELECT id FROM app.tenants WHERE id = %s AND status = 'ACTIVE'",
                      (tenantId,), using=OPERATOR):
             raise ProblemError(404)
+        update_plan_quotas(tenant_id=tenantId, data.daily_max_cost_micros, data.monthly_max_cost_micros) if False else None
         update_plan_quotas(tenantId, data.daily_max_cost_micros, data.monthly_max_cost_micros)
         request.tenant = {"tenant_id": tenantId, "role": "OPERATOR"}
         audit(request, "OPERATOR_PLAN_QUOTAS_UPDATED", "TENANT", tenantId, using=OPERATOR)
@@ -588,8 +600,6 @@ def revoke_secret(request, wsId: UUID, secretId: UUID):
     audit(request, "SECRET_REVOKED", "SECRET", secretId, workspace=wsId)
     return ack(request, identifier=secretId)
 
-
-from relayforge.web import orders_m9, tickets_m9
 
 api.add_router("", tickets_m9.router)
 api.add_router("", orders_m9.router)

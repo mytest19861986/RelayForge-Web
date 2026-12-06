@@ -125,7 +125,9 @@ DEFAULT_GRANTS = {
 
 
 def require_tenant_grant(tenant_id, column: str):
-    row = first(f"SELECT {column} FROM app.tenant_capability_grants WHERE tenant_id = %s", (tenant_id,))
+    row = first(
+        f"SELECT {column} FROM app.tenant_capability_grants WHERE tenant_id = %s", (tenant_id,)
+    )
     allowed = bool(row[column]) if row is not None else DEFAULT_GRANTS[column]
     if not allowed:
         raise ProblemError(403)
@@ -136,7 +138,8 @@ def require_messenger_consent(ws_id, platform):
     if not scope:
         return
     granted = first(
-        "SELECT 1 FROM app.external_consents WHERE workspace_id = %s AND provider_scope = %s AND is_granted = TRUE",
+        "SELECT 1 FROM app.external_consents WHERE workspace_id = %s "
+        "AND provider_scope = %s AND is_granted = TRUE",
         (ws_id, scope),
     )
     if not granted:
@@ -222,7 +225,7 @@ def test_publish(request, wsId: UUID, destId: UUID, data: dto.TestPublishInput):
     else:
         prior = first("SELECT target_id, details_safe_json FROM app.audit_events WHERE id = %s",
                       (claim,))
-        if not prior or prior["target_id"] != str(destId) or (
+        if not prior or prior["target_id"] != str(dest_id) or (
             prior["details_safe_json"].get("text_sha256") != text_hash
         ):
             raise ProblemError(409, "IDEMPOTENCY_KEY_REUSED")

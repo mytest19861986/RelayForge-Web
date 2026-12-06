@@ -44,7 +44,9 @@ def lock_tenant(tenant_id, *, exclusive=False, using="default"):
     rows(query, (str(tenant_id),), using=using)
 
 
-def audit(request, action, target_type, target_id, *, workspace=None, details=None, using="default"):
+def audit(
+    request, action, target_type, target_id, *, workspace=None, details=None, using="default"
+):
     rows("""
         INSERT INTO app.audit_events
             (id, tenant_id, workspace_id, actor_user_id, actor_role, action_code,

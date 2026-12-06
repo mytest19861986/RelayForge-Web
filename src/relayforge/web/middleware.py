@@ -137,7 +137,10 @@ class TenantRLSMiddleware:
         if path.startswith(API + "/operator/") and request.method in MUTATING:
             if not allowed_origin(request):
                 return problem(request, 403)
-        if path in {API + "/auth/login", API + "/auth/register", API + "/operator/login"} and request.method == "POST":
+        if (
+            path in {API + "/auth/login", API + "/auth/register", API + "/operator/login"}
+            and request.method == "POST"
+        ):
             if not allowed_origin(request):
                 return problem(request, 403)
             if login_throttled(request.META.get("REMOTE_ADDR", "")):
