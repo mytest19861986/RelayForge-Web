@@ -30,7 +30,7 @@ from relayforge.web import (
 )
 from relayforge.web.db import audit, first, lock_tenant, rows, set_context
 from relayforge.web.endpoints import ack, page, require_permission, require_workspace
-from relayforge.web.middleware import COOKIE, cookie_name, sha256
+from relayforge.web.middleware import COOKIE, cookie_name, login_throttled, sha256
 from relayforge.web.problems import PROBLEMS, ProblemError, problem
 
 HASHER = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=2)
@@ -219,6 +219,54 @@ def password_matches(encoded, password):
         return False
     except VerificationError:
         return False
+
+
+DEMO_DAILY_MICROS = 500_000
+DEMO_MONTHLY_MICROS = 2_000_000
+
+
+@api.post("/auth/register", auth=None)
+def register(request, data: schemas.Register):
+    remote = request.META.get("REMOTE_ADDR") or "unknown"
+    if login_throttled(f"register:{remote}"):
+        raise ProblemError(429)
+    tenant_id, user_id = uuid4(), uuid4()
+    email = data.owner_email.lower()
+    password_hash = HASHER.hash(data.owner_password.get_secret_value())
+    wrapped = settings.VAULT.generate_wrapped_dek(tenant_id, 1)
+    with transaction.atomic(using=OPERATOR):
+        set_context(tenant_id, user_id, using=OPERATOR)
+        if first("SELECT 1 FROM app.users WHERE lower(email) = %s", (email,), using=OPERATOR):
+            raise ProblemError(409)
+        rows("INSERT INTO app.tenants (id, slug, display_name) VALUES (%s, %s, %s)",
+             (tenant_id, data.slug, data.display_name), using=OPERATOR)
+        rows("""
+            INSERT INTO app.users (id, email, display_name, password_hash_argon2id)
+            VALUES (%s, %s, %s, %s)
+        """, (user_id, email, data.owner_display_name, password_hash), using=OPERATOR)
+        rows("""
+            INSERT INTO app.tenant_memberships (id, tenant_id, user_id, role)
+            VALUES (%s, %s, %s, 'OWNER')
+        """, (uuid4(), tenant_id, user_id), using=OPERATOR)
+        rows("""
+            INSERT INTO app.tenant_encryption_keys
+                (id, tenant_id, key_version, wrapped_dek_ciphertext)
+            VALUES (%s, %s, 1, %s)
+        """, (uuid4(), tenant_id, wrapped), using=OPERATOR)
+        workspace = create_workspace(tenant_id, "default", "پیش‌فرض", using=OPERATOR)
+        update_plan_quotas(tenant_id, DEMO_DAILY_MICROS, DEMO_MONTHLY_MICROS)
+        request.tenant = {"tenant_id": tenant_id, "role": "OPERATOR"}
+        audit(request, "TENANT_REGISTERED_DEMO", "TENANT", tenant_id, using=OPERATOR)
+    return JsonResponse(
+        ack(
+            request,
+            identifier=tenant_id,
+            default_workspace_id=workspace,
+            demo_daily_max_cost_micros=DEMO_DAILY_MICROS,
+            demo_monthly_max_cost_micros=DEMO_MONTHLY_MICROS,
+        ),
+        status=201,
+    )
 
 
 @api.post("/auth/login", auth=None)

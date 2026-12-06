@@ -26,6 +26,10 @@ class Provision(Schema):
     owner_display_name: Label
 
 
+class Register(Provision):
+    pass
+
+
 class PlanQuotas(Schema):
     daily_max_cost_micros: Annotated[int, Field(strict=True, ge=0, le=2**63 - 1)]
     monthly_max_cost_micros: Annotated[int, Field(strict=True, ge=0, le=2**63 - 1)]

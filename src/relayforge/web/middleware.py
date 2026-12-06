@@ -122,14 +122,14 @@ class TenantRLSMiddleware:
 
     def __call__(self, request):
         path = request.path_info
-        if path == API + "/auth/login" and request.method == "POST":
+        if path in {API + "/auth/login", API + "/auth/register"} and request.method == "POST":
             if not allowed_origin(request):
                 return problem(request, 403)
             if login_throttled(request.META.get("REMOTE_ADDR", "")):
                 return problem(request, 429, retry_after=WINDOW)
         if (
             not path.startswith(API + "/")
-            or path in {API + "/health", API + "/auth/login"}
+            or path in {API + "/health", API + "/auth/login", API + "/auth/register"}
             or path.startswith(API + "/operator/")
             or path.startswith(API + "/webhooks/inbound/")
         ):
