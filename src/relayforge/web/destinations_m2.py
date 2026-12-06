@@ -106,11 +106,33 @@ def purge_queue(request, wsId: UUID, destId: UUID):
     return ack(request, identifier=destId, cancelled_count=count)
 
 
+CONSENT_SCOPES = {
+    "TELEGRAM": "TELEGRAM_MESSENGER",
+    "BALE": "BALE_MESSENGER",
+    "EITAA": "EITAA_MESSENGER",
+    "RUBIKA_EXPERIMENTAL": "RUBIKA_MESSENGER",
+    "SOROUSH_EXPERIMENTAL": "SOROUSH_MESSENGER",
+}
+
+
+def require_messenger_consent(ws_id, platform):
+    scope = CONSENT_SCOPES.get(platform)
+    if not scope:
+        return
+    granted = first(
+        "SELECT 1 FROM app.external_consents WHERE workspace_id = %s AND provider_scope = %s AND is_granted = TRUE",
+        (ws_id, scope),
+    )
+    if not granted:
+        raise ProblemError(403)
+
+
 @router.post("/workspaces/{wsId}/destinations/{destId}/test-connection")
 def test_connection(request, wsId: UUID, destId: UUID):
     require_permission(request, "manage_workspaces")
     destination = scoped_destination(wsId, destId)
     platform = destination["platform"]
+    require_messenger_consent(wsId, platform)
     token = credentials(wsId, destination["secret_id"], SECRET_KINDS[platform])
     try:
         info = CONNECTORS[platform]().test_connection(token)
@@ -157,6 +179,7 @@ def test_publish(request, wsId: UUID, destId: UUID, data: dto.TestPublishInput):
     claim, done = (uuid5(NAMESPACE_URL, f"{seed}:{phase}") for phase in ("claim", "receipt"))
     text_hash = hashlib.sha256(data.text.encode()).hexdigest()
     platform = destination["platform"]
+    require_messenger_consent(wsId, platform)
     token = credentials(wsId, destination["secret_id"], SECRET_KINDS[platform])
     compilation = compile_rich_text(CanonicalRichText(data.text), platform)
     if compilation.length_overflow or not data.text.strip():

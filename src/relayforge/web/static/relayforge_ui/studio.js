@@ -367,11 +367,64 @@ async function renderSources(mount, stamp) {
 
 /* ================= VIEW 3: DESTINATIONS ================= */
 async function renderDestinations(mount, stamp) {
-  const [dests, secrets] = await Promise.all([fetchList("/destinations"), fetchList("/security/secrets").catch(() => [])]);
+  const [dests, secrets, consents] = await Promise.all([
+    fetchList("/destinations"),
+    fetchList("/security/secrets").catch(() => []),
+    fetchList("/security/consents").catch(() => []),
+  ]);
   if (stamp !== generation) return;
+
+  const CONSENT_SCOPES = {
+    TELEGRAM: "TELEGRAM_MESSENGER",
+    BALE: "BALE_MESSENGER",
+    EITAA: "EITAA_MESSENGER",
+    RUBIKA_EXPERIMENTAL: "RUBIKA_MESSENGER",
+    SOROUSH_EXPERIMENTAL: "SOROUSH_MESSENGER",
+  };
+  const grantedScopes = new Set(consents.filter(c => c.is_granted).map(c => c.provider_scope));
 
   const selectedSel = el("select");
   setOptions(selectedSel, dests, itemLabel, false);
+
+  const consentBox = el("div", null, "stack");
+  const consentStatusEl = el("div", "", "muted");
+  const consentGrantBtn = button(
+    "ثبت رضایت اتصال به پروایدر",
+    safe(async () => {
+      const dest = dests.find(d => d.id === selectedSel.value);
+      if (!dest) return;
+      const scope = CONSENT_SCOPES[dest.platform];
+      await request(scoped("/security/consents"), "PUT", {
+        provider_scope: scope,
+        is_granted: true,
+        consent_version: "1.0",
+      });
+      status(`رضایت اتصال به ${platform(dest.platform)} (${scope}) ثبت شد.`);
+      await show("destinations");
+    }),
+    "btn-amber btn-block",
+  );
+  consentBox.append(consentStatusEl, consentGrantBtn);
+
+  function syncConsentBox() {
+    const dest = dests.find(d => d.id === selectedSel.value);
+    if (!dest) {
+      consentStatusEl.textContent = "ابتدا یک مقصد انتخاب یا ثبت کنید.";
+      consentGrantBtn.hidden = true;
+      return;
+    }
+    const scope = CONSENT_SCOPES[dest.platform];
+    const ok = grantedScopes.has(scope);
+    if (ok) {
+      consentStatusEl.textContent = `رضایت اتصال به ${platform(dest.platform)} (دامنه: ${scope}) فعال است.`;
+      consentGrantBtn.hidden = true;
+    } else {
+      consentStatusEl.textContent = `رضایت اتصال به ${platform(dest.platform)} (دامنه: ${scope}) ثبت نشده است؛ برای اجرای تست اتصال و ارسال آزمایشی ابتدا رضایت را تأیید کنید.`;
+      consentGrantBtn.hidden = false;
+    }
+  }
+  selectedSel.addEventListener("change", syncConsentBox);
+  syncConsentBox();
 
   const testConnBtn = button(
     "تست فنی اتصال",
@@ -488,7 +541,7 @@ async function renderDestinations(mount, stamp) {
 
   const rightCol = el("div", null, "stack");
   rightCol.append(
-    card("آزمون اتصال و ارسال آزمایشی", wrapField("مقصد انتخاب‌شده", selectedSel), testConnBtn, wrapField("متن تست واقعی", testText), testPubBtn),
+    card("آزمون اتصال و ارسال آزمایشی", wrapField("مقصد انتخاب‌شده", selectedSel), consentBox, testConnBtn, wrapField("متن تست واقعی", testText), testPubBtn),
     card("ثبت کلید در خزانه اسرار (Secret Vault)", secretForm),
     card("افزودن مقصد جدید", addForm),
   );
