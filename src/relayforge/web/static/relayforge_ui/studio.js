@@ -233,6 +233,46 @@ async function renderSources(mount, stamp) {
   search.oninput = () => draw(search.value);
   draw();
 
+  const secretForm = el("form", null, "form-stack");
+  const secKindSel = el("select");
+  secKindSel.name = "secret_kind";
+  for (const [val, lbl] of [
+    ["TELEGRAM_BOT_TOKEN", "توکن ربات تلگرام"],
+    ["BALE_BOT_TOKEN", "توکن ربات بله"],
+    ["EITAA_BOT_TOKEN", "توکن ایتایار"],
+    ["RUBIKA_BOT_TOKEN", "توکن روبیکا"],
+    ["SOROUSH_BOT_TOKEN", "توکن سروش‌پلاس"],
+  ]) {
+    secKindSel.add(new Option(lbl, val));
+  }
+  const secLabelIn = el("input");
+  secLabelIn.name = "label";
+  secLabelIn.required = true;
+  secLabelIn.placeholder = "توکن کانال اصلی";
+  const secRawIn = el("input");
+  secRawIn.name = "raw_secret";
+  secRawIn.type = "password";
+  secRawIn.dir = "ltr";
+  secRawIn.required = true;
+  secRawIn.autocomplete = "off";
+  secRawIn.placeholder = "123456:ABC-DEF...";
+  const secBtn = el("button", "ذخیره کلید در خزانه (Vault)", "btn-outline");
+  secBtn.type = "submit";
+  secretForm.append(
+    wrapField("نوع کلید", secKindSel),
+    wrapField("برچسب کلید", secLabelIn),
+    wrapField("مقدار کلید/توکن", secRawIn),
+    secBtn,
+  );
+  secretForm.onsubmit = safe(async e => {
+    e.preventDefault();
+    const payload = Object.fromEntries(new FormData(secretForm));
+    secRawIn.value = "";
+    await request(scoped("/security/secrets"), "POST", payload);
+    status("کلید با امنیت در خزانه ذخیره شد.");
+    await show("destinations");
+  });
+
   const addForm = el("form", null, "form-stack");
   const kindSel = el("select");
   kindSel.name = "source_kind";
@@ -246,7 +286,7 @@ async function renderSources(mount, stamp) {
   chanIn.name = "canonical_channel_id";
   chanIn.required = true;
   chanIn.dir = "ltr";
-  chanIn.placeholder = "@tech_news_ir";
+  chanIn.placeholder = "-1001234567890";
   const addBtn = el("button", "افزودن منبع", "btn-primary");
   addBtn.type = "submit";
   addForm.append(
@@ -359,6 +399,46 @@ async function renderDestinations(mount, stamp) {
     "btn-primary btn-block",
   );
 
+  const secretForm = el("form", null, "form-stack");
+  const secKindSel = el("select");
+  secKindSel.name = "secret_kind";
+  for (const [val, lbl] of [
+    ["TELEGRAM_BOT_TOKEN", "توکن ربات تلگرام"],
+    ["BALE_BOT_TOKEN", "توکن ربات بله"],
+    ["EITAA_BOT_TOKEN", "توکن ایتایار"],
+    ["RUBIKA_BOT_TOKEN", "توکن روبیکا"],
+    ["SOROUSH_BOT_TOKEN", "توکن سروش‌پلاس"],
+  ]) {
+    secKindSel.add(new Option(lbl, val));
+  }
+  const secLabelIn = el("input");
+  secLabelIn.name = "label";
+  secLabelIn.required = true;
+  secLabelIn.placeholder = "توکن کانال اصلی";
+  const secRawIn = el("input");
+  secRawIn.name = "raw_secret";
+  secRawIn.type = "password";
+  secRawIn.dir = "ltr";
+  secRawIn.required = true;
+  secRawIn.autocomplete = "off";
+  secRawIn.placeholder = "123456:ABC-DEF...";
+  const secBtn = el("button", "ذخیره کلید در خزانه (Vault)", "btn-outline");
+  secBtn.type = "submit";
+  secretForm.append(
+    wrapField("نوع کلید", secKindSel),
+    wrapField("برچسب کلید", secLabelIn),
+    wrapField("مقدار کلید/توکن", secRawIn),
+    secBtn,
+  );
+  secretForm.onsubmit = safe(async e => {
+    e.preventDefault();
+    const payload = Object.fromEntries(new FormData(secretForm));
+    secRawIn.value = "";
+    await request(scoped("/security/secrets"), "POST", payload);
+    status("کلید با امنیت در خزانه ذخیره شد.");
+    await show("destinations");
+  });
+
   const addForm = el("form", null, "form-stack");
   const platSel = el("select");
   platSel.name = "platform";
@@ -409,6 +489,7 @@ async function renderDestinations(mount, stamp) {
   const rightCol = el("div", null, "stack");
   rightCol.append(
     card("آزمون اتصال و ارسال آزمایشی", wrapField("مقصد انتخاب‌شده", selectedSel), testConnBtn, wrapField("متن تست واقعی", testText), testPubBtn),
+    card("ثبت کلید در خزانه اسرار (Secret Vault)", secretForm),
     card("افزودن مقصد جدید", addForm),
   );
   const grid = el("div", null, "grid-2");
@@ -1321,6 +1402,29 @@ $("login").onsubmit = safe(async event => {
   history.replaceState({}, "", "/app/dashboard");
   await show("dashboard");
 });
+
+const toggleAuthBtn = $("toggle-auth");
+const regForm = $("register");
+if (toggleAuthBtn && regForm) {
+  toggleAuthBtn.addEventListener("click", () => {
+    const showReg = regForm.hidden;
+    regForm.hidden = !showReg;
+    $("login").hidden = showReg;
+    toggleAuthBtn.textContent = showReg ? "حساب دارید؟ بازگشت به ورود" : "حساب ندارید؟ ثبت‌نام دمو";
+  });
+  regForm.addEventListener("submit", safe(async e => {
+    e.preventDefault();
+    const payload = Object.fromEntries(new FormData(regForm));
+    regForm.elements.owner_password.value = "";
+    await request("/auth/register", "POST", payload);
+    status("ثبت‌نام دمو انجام شد؛ اکنون وارد شوید.");
+    $("login").elements.email.value = payload.owner_email;
+    $("login").elements.tenant_slug.value = payload.slug;
+    regForm.hidden = true;
+    $("login").hidden = false;
+    toggleAuthBtn.textContent = "حساب ندارید؟ ثبت‌نام دمو";
+  }));
+}
 
 async function poll() {
   try {
