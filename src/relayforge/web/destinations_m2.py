@@ -225,7 +225,7 @@ def test_publish(request, wsId: UUID, destId: UUID, data: dto.TestPublishInput):
     else:
         prior = first("SELECT target_id, details_safe_json FROM app.audit_events WHERE id = %s",
                       (claim,))
-        if not prior or prior["target_id"] != str(dest_id) or (
+        if not prior or prior["target_id"] != str(destId) or (
             prior["details_safe_json"].get("text_sha256") != text_hash
         ):
             raise ProblemError(409, "IDEMPOTENCY_KEY_REUSED")

@@ -223,7 +223,7 @@ def provision(request, data: schemas.Provision):
         rows("""
             INSERT INTO app.users (id, email, display_name, password_hash_argon2id)
             VALUES (%s, %s, %s, %s)
-        """, (user_id, data.owner_email.lower(), data.owner_display_name, password_hash)
+        """, (user_id, data.owner_email.lower(), data.owner_display_name, password_hash),
              using=OPERATOR)
         rows("""
             INSERT INTO app.tenant_memberships (id, tenant_id, user_id, role)
@@ -357,7 +357,6 @@ def plan_quotas(request, tenantId: UUID, data: schemas.PlanQuotas):
         if not first("SELECT id FROM app.tenants WHERE id = %s AND status = 'ACTIVE'",
                      (tenantId,), using=OPERATOR):
             raise ProblemError(404)
-        update_plan_quotas(tenant_id=tenantId, data.daily_max_cost_micros, data.monthly_max_cost_micros) if False else None
         update_plan_quotas(tenantId, data.daily_max_cost_micros, data.monthly_max_cost_micros)
         request.tenant = {"tenant_id": tenantId, "role": "OPERATOR"}
         audit(request, "OPERATOR_PLAN_QUOTAS_UPDATED", "TENANT", tenantId, using=OPERATOR)
