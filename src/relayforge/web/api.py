@@ -30,7 +30,14 @@ from relayforge.web import (
 )
 from relayforge.web.db import audit, first, lock_tenant, rows, set_context
 from relayforge.web.endpoints import ack, page, require_permission, require_workspace
-from relayforge.web.middleware import COOKIE, cookie_name, login_throttled, sha256
+from relayforge.web.middleware import (
+    COOKIE,
+    OPERATOR_COOKIE,
+    cookie_name,
+    login_throttled,
+    operator_cookie_name,
+    sha256,
+)
 from relayforge.web.problems import PROBLEMS, ProblemError, problem
 
 HASHER = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=2)
@@ -39,11 +46,32 @@ SESSION_SECONDS = 12 * 3600
 OPERATOR = "operator"
 
 
-class OperatorBearerAuth(HttpBearer):
-    def authenticate(self, request, token):
-        expected = os.environ.get("RF_OPERATOR_BEARER_TOKEN", "")
-        if expected and hmac.compare_digest(token.encode(), expected.encode()):
-            return True
+OPERATOR_SESSION_SECONDS = 3600
+
+
+class OperatorBearerAuth:
+    def __call__(self, request):
+        # 1) Server-side HttpOnly operator session cookie
+        raw = request.COOKIES.get(operator_cookie_name(request), "")
+        if raw and len(raw) <= 128:
+            row = first(
+                "SELECT id, actor FROM app.operator_sessions WHERE token_hash = %s AND revoked_at IS NULL AND expires_at > clock_timestamp()",
+                (sha256(raw),),
+                using=OPERATOR,
+            )
+            if row:
+                request.operator_actor = row["actor"]
+                request.operator_session_id = row["id"]
+                return True
+        # 2) Backward-compatible Authorization: Bearer token
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:].strip()
+            expected = os.environ.get("RF_OPERATOR_BEARER_TOKEN", "")
+            if expected and hmac.compare_digest(token.encode(), expected.encode()):
+                request.operator_actor = "operator:bearer"
+                request.operator_session_id = None
+                return True
         return None
 
 
@@ -153,16 +181,31 @@ def health(request):
 def operator_tenants(request, limit: int = 50, cursor: UUID | None = None, q: str = ""):
     if not 1 <= limit <= 100 or len(q) > 120:
         raise ProblemError(422)
-    return page(rows("""
+    items = rows("""
         SELECT t.id,t.slug,t.display_name,t.status,t.created_at,
           max(p.max_cost_micros) FILTER (WHERE p.period_kind='DAILY') AS daily_max_cost_micros,
-          max(p.max_cost_micros) FILTER (WHERE p.period_kind='MONTHLY') AS monthly_max_cost_micros
-        FROM app.tenants t LEFT JOIN app.budget_policies p
+          max(p.max_cost_micros) FILTER (WHERE p.period_kind='MONTHLY') AS monthly_max_cost_micros,
+          coalesce(bool_and(g.allow_source), true) AS allow_source,
+          coalesce(bool_and(g.allow_destination), true) AS allow_destination,
+          coalesce(bool_and(g.allow_orders), false) AS allow_orders,
+          coalesce(bool_and(g.allow_notification), true) AS allow_notification
+        FROM app.tenants t
+        LEFT JOIN app.budget_policies p
           ON p.tenant_id=t.id AND p.policy_origin='OPERATOR_PLAN' AND p.is_active
+        LEFT JOIN app.tenant_capability_grants g
+          ON g.tenant_id=t.id
         WHERE (%s::uuid IS NULL OR t.id>%s)
           AND (strpos(lower(t.slug),lower(%s))>0 OR strpos(lower(t.display_name),lower(%s))>0)
         GROUP BY t.id ORDER BY t.id LIMIT %s
-    """, (cursor,cursor,q,q,limit+1), using=OPERATOR), limit)
+    """, (cursor, cursor, q, q, limit + 1), using=OPERATOR)
+    for item in items:
+        item["grants"] = {
+            "allow_source": bool(item.pop("allow_source")),
+            "allow_destination": bool(item.pop("allow_destination")),
+            "allow_orders": bool(item.pop("allow_orders")),
+            "allow_notification": bool(item.pop("allow_notification")),
+        }
+    return page(items, limit)
 
 
 @api.post("/operator/tenants", auth=operator_auth)
@@ -194,6 +237,105 @@ def provision(request, data: schemas.Provision):
         audit(request, "TENANT_PROVISIONED", "TENANT", tenant_id, using=OPERATOR)
     return JsonResponse(ack(request, identifier=tenant_id, default_workspace_id=workspace),
                         status=201)
+
+
+def _tenant_grants(tenant_id):
+    row = first(
+        "SELECT allow_source, allow_destination, allow_orders, allow_notification FROM app.tenant_capability_grants WHERE tenant_id = %s",
+        (tenant_id,),
+        using=OPERATOR,
+    )
+    if not row:
+        return {"allow_source": True, "allow_destination": True, "allow_orders": False, "allow_notification": True}
+    return {
+        "allow_source": bool(row["allow_source"]),
+        "allow_destination": bool(row["allow_destination"]),
+        "allow_orders": bool(row["allow_orders"]),
+        "allow_notification": bool(row["allow_notification"]),
+    }
+
+
+@api.post("/operator/login", auth=None)
+def operator_login(request, data: schemas.OperatorLogin):
+    name = operator_cookie_name(request)
+    if name == OPERATOR_COOKIE and not request.is_secure():
+        raise ProblemError(403)
+    expected = os.environ.get("RF_OPERATOR_BEARER_TOKEN", "")
+    provided = data.token.get_secret_value()
+    if not expected or not hmac.compare_digest(provided.encode(), expected.encode()):
+        raise ProblemError(401)
+    raw = secrets.token_urlsafe(32)
+    session_id = uuid4()
+    with transaction.atomic(using=OPERATOR):
+        rows(
+            "DELETE FROM app.operator_sessions WHERE expires_at <= clock_timestamp()",
+            using=OPERATOR,
+        )
+        rows(
+            "INSERT INTO app.operator_sessions (id, token_hash, actor, expires_at) VALUES (%s, %s, %s, clock_timestamp() + interval '1 hour')",
+            (session_id, sha256(raw), "operator"),
+            using=OPERATOR,
+        )
+    response = JsonResponse(ack(request, actor="operator"))
+    response.set_cookie(
+        name, raw, max_age=OPERATOR_SESSION_SECONDS, httponly=True,
+        secure=request.is_secure(), samesite="Lax", path="/",
+    )
+    return response
+
+
+@api.post("/operator/logout", auth=operator_auth)
+def operator_logout(request):
+    raw = request.COOKIES.get(operator_cookie_name(request), "")
+    if raw:
+        with transaction.atomic(using=OPERATOR):
+            rows(
+                "UPDATE app.operator_sessions SET revoked_at = clock_timestamp() WHERE token_hash = %s",
+                (sha256(raw),),
+                using=OPERATOR,
+            )
+    response = JsonResponse(ack(request))
+    response.delete_cookie(operator_cookie_name(request), path="/", samesite="Lax")
+    return response
+
+
+@api.put("/operator/tenants/{tenantId}/grants", auth=operator_auth)
+def update_tenant_grants(request, tenantId: UUID, data: schemas.TenantGrants):
+    actor = getattr(request, "operator_actor", "operator")
+    after = {
+        "allow_source": data.allow_source,
+        "allow_destination": data.allow_destination,
+        "allow_orders": data.allow_orders,
+        "allow_notification": data.allow_notification,
+    }
+    with transaction.atomic(using=OPERATOR):
+        lock_tenant(tenantId, using=OPERATOR)
+        set_context(tenantId, using=OPERATOR)
+        if not first("SELECT id FROM app.tenants WHERE id = %s AND status = 'ACTIVE'",
+                     (tenantId,), using=OPERATOR):
+            raise ProblemError(404)
+        before = _tenant_grants(tenantId)
+        rows("""
+            INSERT INTO app.tenant_capability_grants
+                (tenant_id, allow_source, allow_destination, allow_orders, allow_notification, updated_at)
+            VALUES (%s, %s, %s, %s, %s, clock_timestamp())
+            ON CONFLICT (tenant_id) DO UPDATE SET
+                allow_source = EXCLUDED.allow_source,
+                allow_destination = EXCLUDED.allow_destination,
+                allow_orders = EXCLUDED.allow_orders,
+                allow_notification = EXCLUDED.allow_notification,
+                updated_at = clock_timestamp()
+        """, (tenantId, data.allow_source, data.allow_destination, data.allow_orders, data.allow_notification), using=OPERATOR)
+        request.tenant = {"tenant_id": tenantId, "role": "OPERATOR"}
+        audit(
+            request,
+            "OPERATOR_GRANTS_UPDATED",
+            "TENANT",
+            tenantId,
+            details={"actor": actor, "before": before, "after": after},
+            using=OPERATOR,
+        )
+    return ack(request, identifier=tenantId, grants=after)
 
 
 @api.put("/operator/tenants/{tenantId}/plan-quotas", auth=operator_auth)

@@ -35,6 +35,17 @@ class PlanQuotas(Schema):
     monthly_max_cost_micros: Annotated[int, Field(strict=True, ge=0, le=2**63 - 1)]
 
 
+class OperatorLogin(Schema):
+    token: Annotated[SecretStr, Field(min_length=1, max_length=256)]
+
+
+class TenantGrants(Schema):
+    allow_source: Annotated[bool, Field(strict=True)]
+    allow_destination: Annotated[bool, Field(strict=True)]
+    allow_orders: Annotated[bool, Field(strict=True)]
+    allow_notification: Annotated[bool, Field(strict=True)]
+
+
 class Workspace(Schema):
     slug: WorkspaceSlug
     display_name: Label

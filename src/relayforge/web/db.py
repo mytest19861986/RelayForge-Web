@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from django.db import connections
 from psycopg import adapters
+from psycopg.types.json import Jsonb
 
 JSONB_OID = adapters.types["jsonb"].oid
 
@@ -43,13 +44,14 @@ def lock_tenant(tenant_id, *, exclusive=False, using="default"):
     rows(query, (str(tenant_id),), using=using)
 
 
-def audit(request, action, target_type, target_id, *, workspace=None, using="default"):
+def audit(request, action, target_type, target_id, *, workspace=None, details=None, using="default"):
     rows("""
         INSERT INTO app.audit_events
             (id, tenant_id, workspace_id, actor_user_id, actor_role, action_code,
-             target_type, target_id, correlation_id)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+             target_type, target_id, correlation_id, details_safe_json)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     """, (
         uuid4(), request.tenant["tenant_id"], workspace, request.tenant.get("user_id"),
         request.tenant["role"], action, target_type, str(target_id), request.correlation_id,
+        Jsonb(details or {}),
     ), using=using)

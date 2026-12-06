@@ -16,7 +16,6 @@ export function mountOperator(status) {
   $("entry").hidden = true;
   const root = $("operator");
   root.hidden = false;
-  let token = "";
   let renderVersion = 0;
 
   const banner = el("div", null, "operator-banner");
@@ -31,7 +30,7 @@ export function mountOperator(status) {
   root.replaceChildren(banner);
 
   async function api(path, method = "GET", data) {
-    const headers = { Authorization: "Bearer " + token };
+    const headers = {};
     if (method !== "GET") {
       headers["Content-Type"] = "application/json";
       headers["Idempotency-Key"] = crypto.randomUUID();
@@ -39,7 +38,7 @@ export function mountOperator(status) {
     const result = await fetch("/api/v1/operator" + path, {
       method,
       headers,
-      credentials: "omit",
+      credentials: "same-origin",
       body: data === undefined ? undefined : JSON.stringify(data),
     });
     if (!result.ok) {
@@ -97,15 +96,10 @@ export function mountOperator(status) {
 
   const authCard = card(
     "ورود اپراتور پلتفرم",
-    el("p", "کلید Bearer فقط در حافظه موقت صفحه نگهداری می‌شود و هرگز در مرورگر ذخیره نمی‌گردد.", "notice info"),
-    makeForm([["token", "کلید دسترسی اپراتور (Bearer Token)", "password", "", "demo-operator-token"]], "ورود به پنل اپراتور", async values => {
-      token = values.token;
-      try {
-        await refresh();
-      } catch (error) {
-        token = "";
-        throw error;
-      }
+    el("p", "نشست اپراتور در سرور با کوکی امن HttpOnly ثبت می‌شود و توکن در مرورگر ذخیره نمی‌گردد.", "notice info"),
+    makeForm([["token", "کلید دسترسی اپراتور", "password", "", "demo-operator-token"]], "ورود به پنل اپراتور", async values => {
+      await api("/login", "POST", { token: values.token });
+      await refresh();
       authWrap.hidden = true;
       consoleGrid.hidden = false;
       status("ورود به پنل اپراتور با موفقیت انجام شد.");
@@ -174,9 +168,11 @@ export function mountOperator(status) {
     e.preventDefault();
     refresh().catch(err => status(err.message));
   };
-  exitLink.onclick = e => {
+  exitLink.onclick = async e => {
     e.preventDefault();
-    token = "";
+    try {
+      await api("/logout", "POST", {});
+    } catch (_) {}
     renderVersion++;
     consoleGrid.hidden = true;
     tableHost.replaceChildren();
@@ -207,9 +203,46 @@ export function mountOperator(status) {
   renderDefaultQuota();
 
   function openQuotaEditor(item) {
+    const grantsForm = el("form", null, "form-stack");
+    const grantDefs = [
+      ["allow_source", "مجوز مبدأ (Source)"],
+      ["allow_destination", "مجوز مقصد (Destination)"],
+      ["allow_orders", "مجوز سفارش (Orders)"],
+      ["allow_notification", "مجوز اعلان (Notification)"],
+    ];
+    const grantBoxes = {};
+    for (const [key, label] of grantDefs) {
+      const wrap = el("label", null, "field");
+      const cb = el("input");
+      cb.type = "checkbox";
+      cb.name = key;
+      cb.checked = key === "allow_orders" ? Boolean(item.grants?.[key]) : item.grants?.[key] !== false;
+      grantBoxes[key] = cb;
+      wrap.append(cb, document.createTextNode(" " + label));
+      grantsForm.append(wrap);
+    }
+    const saveGrantsBtn = el("button", "ذخیره ۴ مجوز مستقل", "btn-primary");
+    saveGrantsBtn.type = "submit";
+    grantsForm.append(saveGrantsBtn);
+    grantsForm.onsubmit = async e => {
+      e.preventDefault();
+      try {
+        await api("/tenants/" + encodeURIComponent(item.id) + "/grants", "PUT", {
+          allow_source: grantBoxes.allow_source.checked,
+          allow_destination: grantBoxes.allow_destination.checked,
+          allow_orders: grantBoxes.allow_orders.checked,
+          allow_notification: grantBoxes.allow_notification.checked,
+        });
+        status("مجوزهای مستأجر با ثبت ممیزی ذخیره شدند.");
+        await refresh();
+      } catch (err) {
+        status(err.message);
+      }
+    };
+
     quotaHost.replaceChildren(
       card(
-        "ویرایش سقف پلن · " + item.display_name,
+        "ویرایش سقف پلن و مجوزها · " + item.display_name,
         el("span", "OPERATOR_PLAN", "pill"),
         makeForm(
           [
@@ -227,6 +260,7 @@ export function mountOperator(status) {
             await refresh();
           },
         ),
+        grantsForm,
         el("div", "بازه نگهداری فیزیکی PITR: ۱۴ روز", "notice"),
       ),
     );

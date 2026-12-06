@@ -68,7 +68,7 @@ def test_operator_directory_auth_search_and_workspace_lookup(db):
             SELECT count(*) FILTER(WHERE relrowsecurity),count(*) FILTER(WHERE relforcerowsecurity)
             FROM pg_class WHERE relnamespace='app'::regnamespace AND relkind='r'
         """).fetchone()
-        assert enabled == forced == 51
+        assert enabled == forced == 53
         assert conn.execute(
             "SELECT count(*) FROM pg_roles WHERE rolbypassrls AND NOT rolsuper"
         ).fetchone()[0] == 0

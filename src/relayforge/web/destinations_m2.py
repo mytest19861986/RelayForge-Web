@@ -41,6 +41,7 @@ def destinations(request, wsId: UUID, limit: int = 50, cursor: UUID | None = Non
 @router.post("/workspaces/{wsId}/destinations")
 def add_destination(request, wsId: UUID, data: dto.DestinationInput):
     require_permission(request, "manage_workspaces")
+    require_tenant_grant(request.tenant["tenant_id"], "allow_destination")
     require_workspace(wsId)
     read_secret(wsId, data.secret_id, SECRET_KINDS[data.platform])
     get_brand(wsId, data.brand_identity_id)
@@ -115,6 +116,12 @@ CONSENT_SCOPES = {
 }
 
 
+def require_tenant_grant(tenant_id, column: str):
+    row = first(f"SELECT {column} FROM app.tenant_capability_grants WHERE tenant_id = %s", (tenant_id,))
+    if row is not None and not row[column]:
+        raise ProblemError(403)
+
+
 def require_messenger_consent(ws_id, platform):
     scope = CONSENT_SCOPES.get(platform)
     if not scope:
@@ -130,6 +137,7 @@ def require_messenger_consent(ws_id, platform):
 @router.post("/workspaces/{wsId}/destinations/{destId}/test-connection")
 def test_connection(request, wsId: UUID, destId: UUID):
     require_permission(request, "manage_workspaces")
+    require_tenant_grant(request.tenant["tenant_id"], "allow_destination")
     destination = scoped_destination(wsId, destId)
     platform = destination["platform"]
     require_messenger_consent(wsId, platform)
@@ -172,6 +180,7 @@ def publish_record(request, ws_id, dest_id, marker, action, details):
 @router.post("/workspaces/{wsId}/destinations/{destId}/test-publish")
 def test_publish(request, wsId: UUID, destId: UUID, data: dto.TestPublishInput):
     require_permission(request, "publish")
+    require_tenant_grant(request.tenant["tenant_id"], "allow_destination")
     destination = scoped_destination(wsId, destId, for_update=True)
     tenant = request.tenant["tenant_id"]
     key = get_idempotency_token(request)

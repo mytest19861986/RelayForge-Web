@@ -15,6 +15,7 @@ from relayforge.web.problems import PROBLEMS, problem
 API = "/api/v1"
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 COOKIE = "__Host-rf_session"
+OPERATOR_COOKIE = "__Host-rf_operator"
 WINDOW = 60
 BUCKET = 10
 SESSION_LIMIT = 180
@@ -36,6 +37,17 @@ def cookie_name(request):
     ):
         return "rf_session"
     return COOKIE
+
+
+def operator_cookie_name(request):
+    if (
+        not request.is_secure()
+        and settings.ALLOW_INSECURE_LOCAL_COOKIE
+        and request.get_host().partition(":")[0] == "127.0.0.1"
+        and request.META.get("REMOTE_ADDR") == "127.0.0.1"
+    ):
+        return "rf_operator"
+    return OPERATOR_COOKIE
 
 
 def login_throttled(address):
@@ -122,7 +134,10 @@ class TenantRLSMiddleware:
 
     def __call__(self, request):
         path = request.path_info
-        if path in {API + "/auth/login", API + "/auth/register"} and request.method == "POST":
+        if path.startswith(API + "/operator/") and request.method in MUTATING:
+            if not allowed_origin(request):
+                return problem(request, 403)
+        if path in {API + "/auth/login", API + "/auth/register", API + "/operator/login"} and request.method == "POST":
             if not allowed_origin(request):
                 return problem(request, 403)
             if login_throttled(request.META.get("REMOTE_ADDR", "")):

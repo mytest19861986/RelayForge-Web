@@ -92,7 +92,7 @@ def test_catalog_and_direct_pre_auth_scope(db):
         assert conn.execute("""
             SELECT count(*) FROM pg_class JOIN pg_namespace ON pg_namespace.oid = relnamespace
             WHERE nspname = 'app' AND relkind = 'r' AND relrowsecurity AND relforcerowsecurity
-        """).fetchone()[0] == 51
+        """).fetchone()[0] == 53
         assert conn.execute(
             "SELECT count(*) FROM pg_roles WHERE NOT rolsuper AND rolbypassrls"
         ).fetchone()[0] == 0
