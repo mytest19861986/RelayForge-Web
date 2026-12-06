@@ -22,10 +22,13 @@ def test_shop_orders_grant_idempotency_snapshot_and_isolation(db):
 
     # 2) Operator enables allow_orders for both tenants
     op = Client()
-    assert request(op, "POST", "/operator/login", {"token": os.environ["RF_OPERATOR_BEARER_TOKEN"]}).status_code == 200
+    assert request(
+        op, "POST", "/operator/login", {"token": os.environ["RF_OPERATOR_BEARER_TOKEN"]}
+    ).status_code == 200
     for tid in (t1, t2):
         assert request(op, "PUT", f"/operator/tenants/{tid}/grants", {
-            "allow_source": True, "allow_destination": True, "allow_orders": True, "allow_notification": True,
+            "allow_source": True, "allow_destination": True,
+            "allow_orders": True, "allow_notification": True,
         }).status_code == 200
 
     # 3) Create product and order with server-side proforma calculation
@@ -65,7 +68,8 @@ def test_shop_orders_grant_idempotency_snapshot_and_isolation(db):
     }), 200)
     assert rec["status"] == "RECEIPT_SUBMITTED"
 
-    # 7) Invalid transition (RECEIPT_SUBMITTED -> FULFILLED) rejected with 409; valid transitions succeed & keep history
+    # 7) Invalid transition (RECEIPT_SUBMITTED -> FULFILLED) rejected with 409;
+    #    valid transitions succeed & keep history
     assert authorized(s1, "PATCH", f"/workspaces/{ws1}/shop/orders/{order1['id']}/status", {
         "status": "FULFILLED",
     }).status_code == 409
@@ -76,7 +80,9 @@ def test_shop_orders_grant_idempotency_snapshot_and_isolation(db):
         "status": "FULFILLED", "note": "تحویل شد",
     }), 200)["status"] == "FULFILLED"
     final = expect(authorized(s1, "GET", f"/workspaces/{ws1}/shop/orders/{order1['id']}"), 200)
-    assert [h["to_status"] for h in final["history"]] == ["PROFORMA", "RECEIPT_SUBMITTED", "PAID", "FULFILLED"]
+    assert [h["to_status"] for h in final["history"]] == [
+        "PROFORMA", "RECEIPT_SUBMITTED", "PAID", "FULFILLED",
+    ]
 
     # 8) Tenant B isolation (RLS + workspace check)
     assert expect(authorized(s2, "GET", f"/workspaces/{ws2}/shop/orders"), 200)["items"] == []
@@ -90,4 +96,6 @@ def test_shop_orders_grant_idempotency_snapshot_and_isolation(db):
                 (str(order1["id"]),),
             ).fetchall()
         }
-        assert {"SHOP_ORDER_CREATED", "SHOP_ORDER_RECEIPT_SUBMITTED", "SHOP_ORDER_STATUS_UPDATED"} <= codes
+        assert {
+            "SHOP_ORDER_CREATED", "SHOP_ORDER_RECEIPT_SUBMITTED", "SHOP_ORDER_STATUS_UPDATED",
+        } <= codes

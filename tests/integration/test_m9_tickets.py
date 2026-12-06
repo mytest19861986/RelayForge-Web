@@ -6,7 +6,7 @@ from test_m1_auth_rls_vault_and_shredding import authorized, expect, login, prov
 
 
 def test_support_tickets_lifecycle_isolation_and_audit(db):
-    t1 = provision("m9-ticket-a")
+    provision("m9-ticket-a")
     provision("m9-ticket-b")
     s1 = login("m9-ticket-a", REMOTE_ADDR="192.0.2.221")
     s2 = login("m9-ticket-b", REMOTE_ADDR="192.0.2.222")
@@ -31,14 +31,18 @@ def test_support_tickets_lifecycle_isolation_and_audit(db):
     assert expect(authorized(s2, "GET", f"/workspaces/{ws2}/tickets"), 200)["items"] == []
     assert authorized(s2, "GET", f"/workspaces/{ws1}/tickets/{tid}").status_code == 404
     assert authorized(s2, "GET", f"/workspaces/{ws2}/tickets/{tid}").status_code == 404
-    assert authorized(s2, "POST", f"/workspaces/{ws2}/tickets/{tid}/messages", {"message": "نفوذ"}).status_code == 404
+    assert authorized(
+        s2, "POST", f"/workspaces/{ws2}/tickets/{tid}/messages", {"message": "نفوذ"}
+    ).status_code == 404
 
     # Regular user rejected on operator ticket APIs
     assert authorized(s1, "GET", "/operator/tickets").status_code == 401
 
     # 3) Operator logs in, lists, replies, and updates status
     op = Client()
-    assert request(op, "POST", "/operator/login", {"token": os.environ["RF_OPERATOR_BEARER_TOKEN"]}).status_code == 200
+    assert request(
+        op, "POST", "/operator/login", {"token": os.environ["RF_OPERATOR_BEARER_TOKEN"]}
+    ).status_code == 200
     op_list = expect(request(op, "GET", "/operator/tickets"), 200)["items"]
     assert any(item["id"] == tid for item in op_list)
     op_reply = expect(request(op, "POST", f"/operator/tickets/{tid}/reply", {
@@ -59,8 +63,12 @@ def test_support_tickets_lifecycle_isolation_and_audit(db):
     assert user_reply["status"] == "OPEN"
 
     # 5) Operator closes ticket -> further user replies return 409
-    assert expect(request(op, "PATCH", f"/operator/tickets/{tid}/status", {"status": "CLOSED"}), 200)["status"] == "CLOSED"
-    assert authorized(s1, "POST", f"/workspaces/{ws1}/tickets/{tid}/messages", {"message": "بعد از بستن"}).status_code == 409
+    assert expect(
+        request(op, "PATCH", f"/operator/tickets/{tid}/status", {"status": "CLOSED"}), 200
+    )["status"] == "CLOSED"
+    assert authorized(
+        s1, "POST", f"/workspaces/{ws1}/tickets/{tid}/messages", {"message": "بعد از بستن"}
+    ).status_code == 409
 
     # 6) Audit events recorded
     with psycopg.connect(db) as con:
@@ -70,4 +78,7 @@ def test_support_tickets_lifecycle_isolation_and_audit(db):
                 (str(tid),),
             ).fetchall()
         }
-        assert {"TICKET_CREATED", "TICKET_OPERATOR_REPLIED", "TICKET_USER_REPLIED", "TICKET_STATUS_UPDATED"} <= codes
+        assert {
+            "TICKET_CREATED", "TICKET_OPERATOR_REPLIED",
+            "TICKET_USER_REPLIED", "TICKET_STATUS_UPDATED",
+        } <= codes

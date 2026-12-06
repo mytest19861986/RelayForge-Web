@@ -1,9 +1,10 @@
-"""Integration tests for M9 self-registration, demo quota, atomicity, rate limiting, and RLS isolation."""
+"""Integration tests for M9 self-registration, demo quota, atomicity,
+rate limiting, and RLS isolation."""
 import concurrent.futures
+
 import psycopg
 from django.test import Client
-
-from test_m1_auth_rls_vault_and_shredding import authorized, expect, login, request
+from test_m1_auth_rls_vault_and_shredding import authorized, expect, request
 
 
 def _register_payload(slug, email):
@@ -24,17 +25,26 @@ def test_atomic_registration_demo_quota_and_rls_isolation(db):
     assert request(client, "GET", "/workspaces").status_code == 401
 
     # Register two separate accounts
-    r1 = request(client, "POST", "/auth/register", _register_payload("m9-reg-one", "reg1@example.ir"), REMOTE_ADDR="192.0.2.11")
+    r1 = request(
+        client, "POST", "/auth/register", _register_payload("m9-reg-one", "reg1@example.ir"),
+        REMOTE_ADDR="192.0.2.11",
+    )
     assert r1.status_code == 201, r1.content
     body1 = r1.json()
     assert body1["demo_daily_max_cost_micros"] == web_api.DEMO_DAILY_MICROS
     assert body1["demo_monthly_max_cost_micros"] == web_api.DEMO_MONTHLY_MICROS
 
-    r2 = request(client, "POST", "/auth/register", _register_payload("m9-reg-two", "reg2@example.ir"), REMOTE_ADDR="192.0.2.12")
+    r2 = request(
+        client, "POST", "/auth/register", _register_payload("m9-reg-two", "reg2@example.ir"),
+        REMOTE_ADDR="192.0.2.12",
+    )
     assert r2.status_code == 201, r2.content
 
     # Duplicate email registration is rejected (409) and creates no second tenant/workspace
-    dup = request(client, "POST", "/auth/register", _register_payload("m9-reg-dup", "reg1@example.ir"), REMOTE_ADDR="192.0.2.13")
+    dup = request(
+        client, "POST", "/auth/register", _register_payload("m9-reg-dup", "reg1@example.ir"),
+        REMOTE_ADDR="192.0.2.13",
+    )
     assert dup.status_code == 409
 
     # Login both accounts and verify RLS isolation under real relayforge_web role
@@ -64,11 +74,16 @@ def test_atomic_registration_demo_quota_and_rls_isolation(db):
     # Verify demo quota stored in PostgreSQL
     with psycopg.connect(db) as con:
         quotas = dict(con.execute(
-            "SELECT period_kind, max_cost_micros FROM app.budget_policies WHERE tenant_id = %s AND policy_origin = 'OPERATOR_PLAN'",
+            "SELECT period_kind, max_cost_micros FROM app.budget_policies "
+            "WHERE tenant_id = %s AND policy_origin = 'OPERATOR_PLAN'",
             (body1["id"],),
         ).fetchall())
-        assert quotas == {"DAILY": web_api.DEMO_DAILY_MICROS, "MONTHLY": web_api.DEMO_MONTHLY_MICROS}
-        assert con.execute("SELECT COUNT(*) FROM app.users WHERE lower(email) = 'reg1@example.ir'").fetchone()[0] == 1
+        assert quotas == {
+            "DAILY": web_api.DEMO_DAILY_MICROS, "MONTHLY": web_api.DEMO_MONTHLY_MICROS,
+        }
+        assert con.execute(
+            "SELECT COUNT(*) FROM app.users WHERE lower(email) = 'reg1@example.ir'"
+        ).fetchone()[0] == 1
 
 
 def test_concurrent_registration_and_rollback_on_failure(db, monkeypatch):
@@ -90,8 +105,12 @@ def test_concurrent_registration_and_rollback_on_failure(db, monkeypatch):
     assert all(code in (201, 409) for code in codes)
 
     with psycopg.connect(db) as con:
-        assert con.execute("SELECT COUNT(*) FROM app.tenants WHERE slug = 'm9-conc-one'").fetchone()[0] == 1
-        assert con.execute("SELECT COUNT(*) FROM app.users WHERE lower(email) = 'conc@example.ir'").fetchone()[0] == 1
+        assert con.execute(
+            "SELECT COUNT(*) FROM app.tenants WHERE slug = 'm9-conc-one'"
+        ).fetchone()[0] == 1
+        assert con.execute(
+            "SELECT COUNT(*) FROM app.users WHERE lower(email) = 'conc@example.ir'"
+        ).fetchone()[0] == 1
 
     # 2) Failure mid-transaction rolls back completely (zero partial records)
     def boom(*a, **kw):
@@ -99,9 +118,16 @@ def test_concurrent_registration_and_rollback_on_failure(db, monkeypatch):
 
     monkeypatch.setattr(web_api, "update_plan_quotas", boom)
     c = Client()
-    r = request(c, "POST", "/auth/register", _register_payload("m9-rollback", "rb@example.ir"), REMOTE_ADDR="192.0.2.40")
+    r = request(
+        c, "POST", "/auth/register", _register_payload("m9-rollback", "rb@example.ir"),
+        REMOTE_ADDR="192.0.2.40",
+    )
     assert r.status_code == 500
 
     with psycopg.connect(db) as con:
-        assert con.execute("SELECT COUNT(*) FROM app.tenants WHERE slug = 'm9-rollback'").fetchone()[0] == 0
-        assert con.execute("SELECT COUNT(*) FROM app.users WHERE lower(email) = 'rb@example.ir'").fetchone()[0] == 0
+        assert con.execute(
+            "SELECT COUNT(*) FROM app.tenants WHERE slug = 'm9-rollback'"
+        ).fetchone()[0] == 0
+        assert con.execute(
+            "SELECT COUNT(*) FROM app.users WHERE lower(email) = 'rb@example.ir'"
+        ).fetchone()[0] == 0
