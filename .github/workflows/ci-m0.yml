@@ -1,4 +1,4 @@
-name: M0 through M8 gates
+name: M0 through M9 gates
 
 on: [push, pull_request]
 
@@ -24,6 +24,12 @@ jobs:
       RF_OC02_EVIDENCE_OUT: tmp/m7-oc02-evidence.json
     steps:
       - uses: actions/checkout@v4
+      # Evidence directories and the exact commit under test are recorded before
+      # any gate can fail, so SHA evidence always exists for the upload step.
+      - name: Record tested commit SHA and prepare evidence directories
+        run: |
+          mkdir -p tmp/logs
+          printf 'GITHUB_SHA=%s\n' "$GITHUB_SHA" | tee tmp/test-sha.txt
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -35,9 +41,18 @@ jobs:
       - run: python scripts/gates/check_supply_chain.py
       - run: python scripts/gates/verify_ubuntu2404_host.py --require-ubuntu-2404
       - run: bash scripts/gates/docker_production_smoke.sh
-      - run: pytest -v tests/unit tests/integration -s
-      - uses: actions/upload-artifact@v4
+      # Full M0-M9 acceptance suite: every M0-M9 test included, real FFmpeg
+      # (AC 006.2/006.3). JUnit XML and the tee'd console log are kept as
+      # evidence (AC 006.5); pipefail preserves pytest's exit status.
+      - name: Run the full M0-M9 acceptance suite
+        run: |
+          set -o pipefail
+          pytest -v tests/unit tests/integration -s --junitxml=tmp/test-results.junit.xml 2>&1 | tee tmp/logs/pytest.log
+      # Evidence must be uploaded even when the suite fails (AC 006.5).
+      - name: Upload test evidence (junit, logs, artifacts)
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: m7-acceptance-evidence
-          path: tmp/*.json
+          path: tmp/
           if-no-files-found: error
