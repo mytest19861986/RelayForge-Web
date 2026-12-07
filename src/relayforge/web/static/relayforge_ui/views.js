@@ -11,6 +11,17 @@ export const views = [
   ["shop","فروشگاه و سفارش‌ها","/shop/orders"],
   ["operations","عملیات، ممیزی و پشتیبان مستأجر","/audit-events"],
 ];
+
+// App Shell taxonomy: the right-hand studio menu renders these groups in order.
+// Order follows the flat `views` sequence, so every existing route keeps its place.
+export const navGroups = [
+  { key: "overview", label: "پایش و راهبری", views: ["dashboard"] },
+  { key: "flow", label: "جریان داده", views: ["sources", "destinations", "routes"] },
+  { key: "craft", label: "تولید محتوا و هوش", views: ["content", "intelligence", "styles", "media", "ai"] },
+  { key: "publish", label: "انتشار و تحویل", views: ["drafts", "delivery"] },
+  { key: "service", label: "خدمات و فروش", views: ["support", "shop"] },
+  { key: "governance", label: "حاکمیت و عملیات", views: ["operations"] },
+];
 const field = (name,label,kind="text",optional=false) => [name,label,kind,optional];
 const id = field("id","انتخاب رکورد","pick");
 const title = field("title","عنوان");
@@ -156,10 +167,35 @@ export const actions = {
   ],
   delivery: [
     ["آشتی تحویل","/deliveries/{id}/reconcile","POST",[id,field("expected_lease_epoch","اجاره تحویل","derived"),
-      field("resolution_action","تصمیم",["CONFIRM_SENT","CONFIRM_NOT_SENT_REQUEUE","DISCARD_DO_NOT_SEND"]),
+      field("resolution_action","تصمید",["CONFIRM_SENT","CONFIRM_NOT_SENT_REQUEUE","DISCARD_DO_NOT_SEND"]),
       field("reason","دلیل"),field("acknowledge_duplicate_risk","ریسک ارسال تکراری را می‌پذیرم","checkbox")],
     v=>({expected_lease_epoch:Number(v.expected_lease_epoch),resolution_action:v.resolution_action,
       reason:v.reason,acknowledge_duplicate_risk:v.acknowledge_duplicate_risk==="on"}),true],
+  ],
+  support: [
+    ["ثبت تیکت پشتیبانی","/tickets","POST",[
+      field("subject","موضوع تیکت"),field("message","شرح مشکل یا درخواست","textarea"),
+    ],v=>({subject:v.subject,message:v.message})],
+    ["گفت‌وگو و وضعیت تیکت","/tickets/{id}","GET",[id]],
+    ["پاسخ به تیکت","/tickets/{id}/messages","POST",[id,field("message","متن پاسخ","textarea")],
+      v=>({message:v.message})],
+  ],
+  shop: [
+    ["ثبت کالای فروشگاه","/shop/products","POST",[
+      field("sku","کد کالا (SKU)"),field("title","نام کالا"),
+      field("unit_price_rial","قیمت واحد (ریال)","number"),
+    ],v=>({...v,unit_price_rial:Number(v.unit_price_rial)})],
+    ["ثبت سفارش و صدور پیش‌فاکتور","/shop/orders","POST",[
+      field("customer_name","نام مشتری"),field("customer_contact","راه ارتباطی مشتری","text",true),
+      field("product_id","کالا","pick"),field("quantity","تعداد","number"),
+    ],v=>({customer_name:v.customer_name,customer_contact:v.customer_contact,
+      items:[{product_id:v.product_id,quantity:Number(v.quantity)}]})],
+    ["ثبت رسید آزمایشی","/shop/orders/{id}/receipt","POST",[id,field("receipt_note","یادداشت یا کد پیگیری رسید")],
+      v=>({receipt_note:v.receipt_note})],
+    ["تغییر وضعیت سفارش","/shop/orders/{id}/status","PATCH",[id,
+      field("status","وضعیت جدید",["PROFORMA","RECEIPT_SUBMITTED","PAID","FULFILLED","CANCELLED"]),
+      field("note","یادداشت وضعیت","text",true),
+    ],v=>({status:v.status,...(v.note?{note:v.note}:{})})],
   ],
   operations: [
     ["فهرست پشتیبان‌ها","/backups","GET",[]],
