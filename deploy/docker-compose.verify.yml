@@ -1,3 +1,5 @@
+name: relayforge-verify
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -12,3 +14,20 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
+
+  # Suite runner: builds deploy/Dockerfile.verify, mounts the live checkout
+  # at /workspace and runs pytest against the postgres service (PG16).
+  verify:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.verify
+    image: relayforge-verify:local
+    environment:
+      TEST_DATABASE_ADMIN_URL: postgresql://postgres:postgres@postgres:5432/postgres
+      RF_EVIDENCE_OUT: tmp/m7-oc06-db-evidence.json
+      RF_OC02_EVIDENCE_OUT: tmp/m7-oc02-evidence.json
+    volumes:
+      - ..:/workspace
+    depends_on:
+      postgres:
+        condition: service_healthy
