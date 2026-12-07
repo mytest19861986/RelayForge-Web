@@ -19,6 +19,12 @@ import {
   setOptions,
   confirmAction,
   download,
+  formField,
+  fieldError,
+  emptyState,
+  loadingState,
+  errorNotice,
+  httpErrorMessage,
 } from "./components.js";
 
 const SUBTITLES = {
@@ -70,7 +76,11 @@ async function request(path, method = "GET", body) {
   });
   const isJson = response.headers.get("content-type")?.includes("json");
   const value = isJson ? await response.json() : await response.text();
-  if (!response.ok) throw Error(value?.error?.message_fa || "درخواست انجام نشد.");
+  if (!response.ok) {
+    const error = Error(value?.error?.message_fa || httpErrorMessage(response.status));
+    error.status = response.status;
+    throw error;
+  }
   return value;
 }
 
@@ -1329,14 +1339,98 @@ function wrapField(labelText, control) {
   return wrap;
 }
 
+const TICKET_STATUS_FA = {
+  OPEN: "باز",
+  WAITING_CUSTOMER: "در انتظار پاسخ شما",
+  CLOSED: "بسته",
+};
+
+function ticketPill(status) {
+  const tone =
+    status === "CLOSED" ? " stopped" : status === "WAITING_CUSTOMER" ? " warning" : "";
+  return el("span", TICKET_STATUS_FA[status] || status, "pill" + tone);
+}
+
+let fieldErrorSeq = 0;
+
+function markFieldError(fieldWrap, input, text) {
+  fieldWrap.querySelectorAll('[role="alert"]').forEach(node => node.remove());
+  if (!text) {
+    input.removeAttribute("aria-invalid");
+    input.removeAttribute("aria-describedby");
+    return;
+  }
+  const error = fieldError(text);
+  error.id = "error-" + (input.name || "field") + "-" + ++fieldErrorSeq;
+  fieldWrap.append(error);
+  input.setAttribute("aria-invalid", "true");
+  input.setAttribute("aria-describedby", error.id);
+}
+
+function networkNotice(detail) {
+  const box = el("div", null, "notice danger-zone");
+  box.append(
+    el("strong", "خطای ارتباط با سرور"),
+    el("p", detail || "ارتباط با سرور برقرار نشد؛ اتصال شبکه را بررسی کنید و دوباره تلاش کنید."),
+  );
+  box.setAttribute("role", "alert");
+  return box;
+}
+
 async function renderSupport(host, stamp) {
-  const res = await query("/tickets");
-  if (stamp !== generation) return;
-  const items = res.items || [];
+  const scope = workspace;
+  const alive = () => stamp === generation && scope === workspace;
+  const listHost = el("div", null, "stack");
   const detailHost = el("div", null, "stack");
 
+  async function refreshList() {
+    listHost.replaceChildren(loadingState("در حال بارگذاری فهرست تیکت‌ها…"));
+    let res;
+    try {
+      res = await query("/tickets");
+    } catch (err) {
+      if (!alive()) return;
+      listHost.replaceChildren(
+        card("تیکت‌های فضای کاری", err.status ? errorNotice(err.status) : networkNotice()),
+      );
+      return;
+    }
+    if (!alive()) return;
+    const items = res.items || [];
+    listHost.replaceChildren(
+      card(
+        "تیکت‌های فضای کاری",
+        items.length
+          ? table(
+              [
+                ["موضوع", "subject"],
+                ["وضعیت", it => ticketPill(it.status)],
+                ["آخرین بروزرسانی", it => date(it.updated_at)],
+                ["عملیات", it => button("مشاهده گفت‌وگو", safe(() => openTicket(it.id)), "btn-outline btn-sm")],
+              ],
+              items,
+            )
+          : emptyState({
+              title: "هنوز تیکتی در این فضای کاری ثبت نشده است",
+              hint: "اولین درخواست پشتیبانی خود را از فرم بالا ثبت کنید تا گفت‌وگو در همین صفحه نمایش داده شود.",
+            }),
+      ),
+    );
+  }
+
   async function openTicket(id) {
-    const tk = await query("/tickets/" + encodeURIComponent(id));
+    const ticketScope = workspace;
+    const ticketAlive = () => stamp === generation && ticketScope === workspace;
+    detailHost.replaceChildren(loadingState("در حال بارگذاری گفت‌وگو…"));
+    let tk;
+    try {
+      tk = await query("/tickets/" + encodeURIComponent(id));
+    } catch (err) {
+      if (!ticketAlive()) return;
+      detailHost.replaceChildren(err.status ? errorNotice(err.status) : networkNotice());
+      return;
+    }
+    if (!ticketAlive()) return;
     const msgs = el("div", null, "stack");
     for (const m of tk.messages || []) {
       const box = el("div", null, "notice");
@@ -1346,65 +1440,108 @@ async function renderSupport(host, stamp) {
       );
       msgs.append(box);
     }
-    const replyArea = el("textarea");
-    replyArea.rows = 3;
-    replyArea.placeholder = "پاسخ خود را بنویسید...";
+    const convo = card("گفت‌وگو: " + tk.subject, ticketPill(tk.status), msgs);
+    if (tk.status === "CLOSED") {
+      convo.append(
+        el(
+          "p",
+          "این تیکت بسته شده است؛ امکان ثبت پاسخ جدید وجود ندارد. در صورت نیاز، موضوع را در تیکت تازه‌ای پیگیری کنید.",
+          "empty",
+        ),
+      );
+      detailHost.replaceChildren(convo);
+      return;
+    }
+    detailHost.replaceChildren(convo, buildReplyForm(id));
+  }
+
+  function buildReplyForm(id) {
+    const replyInput = el("textarea");
+    replyInput.name = "message";
+    replyInput.rows = 3;
+    replyInput.placeholder = "پاسخ خود را بنویسید...";
+    const replyField = formField({ name: "message", label: "پاسخ شما", required: true }, replyInput);
+    const sendBtn = el("button", "ارسال پاسخ", "btn-primary");
+    sendBtn.type = "submit";
     const replyForm = el("form", null, "stack");
-    replyForm.append(replyArea, button("ارسال پاسخ", null, "btn-primary"));
-    replyForm.onsubmit = safe(async e => {
+    replyForm.noValidate = true;
+    const replyNotice = el("div", null, "stack");
+    replyForm.append(replyField, sendBtn);
+    let busy = false;
+    replyForm.onsubmit = async e => {
       e.preventDefault();
-      if (!replyArea.value.trim()) return;
-      await request(scoped("/tickets/" + encodeURIComponent(id) + "/messages"), "POST", { message: replyArea.value.trim() });
-      status("پاسخ تیکت ثبت شد.");
-      await renderSupport(host, stamp);
-      await openTicket(id);
-    });
-    detailHost.replaceChildren(
-      card(
-        "گفت‌وگو: " + tk.subject,
-        statusPill(tk.status),
-        msgs,
-        tk.status === "CLOSED" ? el("p", "این تیکت بسته شده است.", "empty") : replyForm,
-      ),
-    );
+      const message = replyInput.value.trim();
+      markFieldError(replyField, replyInput, message ? null : "متن پاسخ را وارد کنید.");
+      if (!message || busy) return;
+      busy = true;
+      sendBtn.disabled = true;
+      sendBtn.textContent = "در حال ارسال…";
+      try {
+        await request(scoped("/tickets/" + encodeURIComponent(id) + "/messages"), "POST", { message });
+        if (!alive()) return;
+        status("پاسخ تیکت ثبت شد.");
+        await openTicket(id);
+        await refreshList();
+      } catch (err) {
+        if (alive()) replyNotice.replaceChildren(err.status ? errorNotice(err.status) : networkNotice());
+      } finally {
+        busy = false;
+        sendBtn.disabled = false;
+        sendBtn.textContent = "ارسال پاسخ";
+      }
+    };
+    const wrap = el("div", null, "stack");
+    wrap.append(replyForm, replyNotice);
+    return wrap;
   }
 
   const createForm = el("form", null, "stack");
-  const subj = el("input");
-  subj.name = "subject";
-  subj.required = true;
-  subj.placeholder = "موضوع تیکت (مثلاً مشکل اتصال کانال)";
-  const body = el("textarea");
-  body.name = "message";
-  body.rows = 3;
-  body.required = true;
-  body.placeholder = "شرح مشکل یا درخواست...";
-  createForm.append(subj, body, button("ثبت تیکت جدید", null, "btn-primary"));
-  createForm.onsubmit = safe(async e => {
+  createForm.noValidate = true;
+  const subjInput = el("input");
+  subjInput.name = "subject";
+  subjInput.required = true;
+  subjInput.placeholder = "مثلاً: مشکل اتصال کانال تلگرام";
+  const bodyInput = el("textarea");
+  bodyInput.name = "message";
+  bodyInput.rows = 4;
+  bodyInput.required = true;
+  bodyInput.placeholder = "شرح کامل مشکل، زمان وقوع و پیام خطای دریافتی…";
+  const subjField = formField({ name: "subject", label: "موضوع تیکت", required: true }, subjInput);
+  const bodyField = formField({ name: "message", label: "شرح مشکل یا درخواست", required: true }, bodyInput);
+  const createBtn = el("button", "ثبت تیکت جدید", "btn-primary");
+  createBtn.type = "submit";
+  const createNotice = el("div", null, "stack");
+  createForm.append(subjField, bodyField, createBtn);
+  let creating = false;
+  createForm.onsubmit = async e => {
     e.preventDefault();
-    const created = await request(scoped("/tickets"), "POST", { subject: subj.value.trim(), message: body.value.trim() });
-    subj.value = "";
-    body.value = "";
-    status("تیکت با موفقیت ثبت شد.");
-    await renderSupport(host, stamp);
-    if (created?.id) await openTicket(created.id);
-  });
+    const subject = subjInput.value.trim();
+    const message = bodyInput.value.trim();
+    markFieldError(subjField, subjInput, subject ? null : "موضوع تیکت را وارد کنید.");
+    markFieldError(bodyField, bodyInput, message ? null : "شرح مشکل یا درخواست را وارد کنید.");
+    if (!subject || !message || creating) return;
+    creating = true;
+    createBtn.disabled = true;
+    createBtn.textContent = "در حال ارسال…";
+    try {
+      const created = await request(scoped("/tickets"), "POST", { subject, message });
+      if (!alive()) return;
+      subjInput.value = "";
+      bodyInput.value = "";
+      status("تیکت با موفقیت ثبت شد.");
+      await refreshList();
+      if (created?.id) await openTicket(created.id);
+    } catch (err) {
+      if (alive()) createNotice.replaceChildren(err.status ? errorNotice(err.status) : networkNotice());
+    } finally {
+      creating = false;
+      createBtn.disabled = false;
+      createBtn.textContent = "ثبت تیکت جدید";
+    }
+  };
 
-  const listCard = card(
-    "تیکت‌های فضای کاری",
-    items.length
-      ? table(
-          [
-            ["موضوع", "subject"],
-            ["وضعیت", it => statusPill(it.status)],
-            ["آخرین بروزرسانی", it => date(it.updated_at)],
-            ["عملیات", it => button("مشاهده گفت‌وگو", safe(() => openTicket(it.id)), "btn-outline btn-sm")],
-          ],
-          items,
-        )
-      : el("p", "هنوز تیکتی در این فضای کاری ثبت نشده است.", "empty"),
-  );
-  host.replaceChildren(card("ثبت تیکت پشتیبانی جدید", createForm), listCard, detailHost);
+  host.replaceChildren(card("ثبت تیکت پشتیبانی جدید", createForm, createNotice), listHost, detailHost);
+  await refreshList();
 }
 
 async function renderShop(host, stamp) {
