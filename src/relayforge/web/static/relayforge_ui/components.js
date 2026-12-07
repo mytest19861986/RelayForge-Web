@@ -1,3 +1,5 @@
+import { navGroups } from "./views.js";
+
 export const $ = id => document.getElementById(id);
 export const fa = value => new Intl.NumberFormat("fa-IR").format(value ?? 0);
 export const date = value =>
@@ -112,7 +114,6 @@ const strokes = [
   "M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5",
   "M3 11L21 3l-6 18-4-8z M11 13l10-10",
   "M4 6h16 M4 12h16 M4 18h16 M8 4v4 M16 10v4 M10 16v4",
-  "M4 20l4-1L20 7l-3-3L5 16z M14 7l3 3",
   "M4 19h16 M7 16v-5 M12 16V5 M17 16V8",
   "M4 19V6h13v13z M8 3h12v13",
   "M3 5h18v14H3z M3 17l6-6 4 4 3-2 5 5",
@@ -124,13 +125,17 @@ const strokes = [
 ];
 
 export function icon(index) {
+  return svgIcon(strokes[index % strokes.length]);
+}
+
+function svgIcon(d) {
   const svg = document.createElementNS(svgNS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("class", "icon");
   svg.setAttribute("aria-hidden", "true");
   const path = document.createElementNS(svgNS, "path");
   for (const [key, value] of Object.entries({
-    d: strokes[index % strokes.length],
+    d,
     fill: "none",
     stroke: "currentColor",
     "stroke-width": "1.75",
@@ -222,4 +227,175 @@ export function setOptions(input, items, label, placeholder = true) {
     ...(placeholder && !input.multiple ? [new Option("انتخاب کنید...", "")] : []),
     ...items.map((item, index) => new Option(label(item, index), item.id, false, selected.has(item.id))),
   );
+}
+
+/* ===== Shared HTTP error vocabulary (T-009: 401/403/422/429/5xx) ===== */
+
+const HTTP_ERRORS_FA = {
+  401: "نشست شما معتبر نیست یا منقضی شده است؛ لطفاً دوباره وارد شوید.",
+  403: "دسترسی به این عملیات برای نقش فعلی شما مجاز نیست.",
+  422: "مقادیر ارسالی معتبر نیست؛ فیلدهای فرم را بازبینی کنید.",
+  429: "تعداد درخواست‌ها از حد مجاز گذشته است؛ چند لحظه بعد دوباره تلاش کنید.",
+};
+
+const HTTP_ERROR_TITLES_FA = {
+  401: "خطای نشست (۴۰۱)",
+  403: "خطای دسترسی (۴۰۳)",
+  422: "خطای اعتبارسنجی (۴۲۲)",
+  429: "محدودیت نرخ درخواست (۴۲۹)",
+};
+
+export function httpErrorMessage(status, fallback) {
+  const code = Number(status);
+  if (HTTP_ERRORS_FA[code]) return HTTP_ERRORS_FA[code];
+  if (code >= 500) return "خطای سمت سرور (HTTP " + fa(code) + ")؛ لطفاً بعداً دوباره تلاش کنید.";
+  if (fallback) return fallback;
+  return "درخواست انجام نشد؛ ارتباط با سرور را بررسی کنید.";
+}
+
+export function errorNotice(status, detail) {
+  const code = Number(status) || 0;
+  const box = el("div", null, "notice danger-zone");
+  const title =
+    HTTP_ERROR_TITLES_FA[code] ||
+    (code >= 500 ? "خطای سرور (" + fa(code) + ")" : "خطای درخواست (" + fa(code) + ")");
+  box.append(el("strong", title), el("p", detail || httpErrorMessage(code)));
+  if (code === 401) box.append(el("p", "برای ادامه، خروج کنید و با حساب خود دوباره وارد شوید.", "view-subtitle"));
+  if (code === 429) box.append(el("p", "پس از چند لحظه دوباره تلاش کنید.", "view-subtitle"));
+  box.setAttribute("role", "alert");
+  return box;
+}
+
+/* ===== Shared form primitives (T-009) ===== */
+
+export function fieldError(message) {
+  const node = el("span", message || "مقدار این فیلد معتبر نیست.", "pill stopped");
+  node.setAttribute("role", "alert");
+  return node;
+}
+
+function buildControl(def, kind) {
+  if (kind === "textarea") {
+    const area = el("textarea");
+    area.rows = def.rows || 3;
+    if (def.placeholder) area.placeholder = def.placeholder;
+    return area;
+  }
+  if (kind === "pick" || kind === "select" || kind === "multi" || Array.isArray(kind)) {
+    const select = el("select");
+    if (kind === "multi") select.multiple = true;
+    else if (!Array.isArray(kind)) select.add(new Option("انتخاب کنید...", ""));
+    for (const entry of Array.isArray(kind) ? kind : def.options || []) {
+      const [value, text] = Array.isArray(entry) ? entry : [entry, entry];
+      select.add(new Option(text, value));
+    }
+    return select;
+  }
+  const input = el("input");
+  const typed = ["password", "number", "email", "url", "range", "checkbox", "file"];
+  if (typed.includes(kind)) input.type = kind;
+  if (["password", "email", "url"].includes(kind)) input.dir = "ltr";
+  if (def.placeholder) input.placeholder = def.placeholder;
+  return input;
+}
+
+export function formField(spec, control) {
+  const def = Array.isArray(spec)
+    ? { name: spec[0], label: spec[1], kind: spec[2], optional: Boolean(spec[3]) }
+    : spec || {};
+  const kind = def.kind || "text";
+  const input = control || buildControl(def, kind);
+  if (!input.name && def.name) input.name = def.name;
+  if (def.required) input.required = true;
+  if (def.dir) input.dir = def.dir;
+  const label = el("label", null, kind === "checkbox" ? "check-row" : "field");
+  const text = el("span", def.label);
+  if (def.optional) text.append(" (اختیاری)");
+  if (kind === "checkbox") label.append(input, text);
+  else label.append(text, input);
+  const described = [];
+  if (def.hint) {
+    const hint = el("small", def.hint);
+    if (def.name) hint.id = "hint-" + def.name;
+    label.append(hint);
+    if (hint.id) described.push(hint.id);
+  }
+  if (def.error) {
+    const error = fieldError(def.error);
+    if (def.name) error.id = "error-" + def.name;
+    label.append(error);
+    if (error.id) described.push(error.id);
+  }
+  if (described.length) input.setAttribute("aria-describedby", described.join(" "));
+  return label;
+}
+
+/* ===== Empty and loading states (T-009) ===== */
+
+export function emptyState(def = {}) {
+  const box = el("div", null, "empty");
+  const head = el("div");
+  head.append(icon(def.glyph ?? 9), el("strong", def.title || "موردی برای نمایش نیست"));
+  box.append(head);
+  if (def.hint) box.append(el("div", def.hint));
+  if (def.action) {
+    const row = el("div");
+    row.append(def.action);
+    box.append(row);
+  }
+  return box;
+}
+
+export function loadingState(message) {
+  const box = el("div", null, "empty");
+  box.append(el("progress"), el("div", message || "در حال بارگذاری…"));
+  box.setAttribute("role", "status");
+  return box;
+}
+
+/* ===== App Shell: categorized right-hand studio menu (T-009) ===== */
+
+const VIEW_ICONS = {
+  support: "M12 3a9 9 0 0 0 0 18a9 9 0 0 0 0-18 M12 8a4 4 0 0 0 0 8a4 4 0 0 0 0-8 M5.6 5.6l3.6 3.6 M18.4 5.6l-3.6 3.6 M5.6 18.4l3.6-3.6 M18.4 18.4l-3.6-3.6",
+  shop: "M6 7h12l1.2 12.2a1.6 1.6 0 0 1-1.6 1.8H6.4a1.6 1.6 0 0 1-1.6-1.8L6 7z M9 7V5.5a3 3 0 0 1 6 0V7",
+  operations: "M4 5c0-1.66 3.58-3 8-3s8 1.34 8 3-3.58 3-8 3-8-1.34-8-3z M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5 M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6",
+};
+
+export function viewIcon(key) {
+  return VIEW_ICONS[key] ? svgIcon(VIEW_ICONS[key]) : null;
+}
+
+export function groupSidebarNav(nav, groups) {
+  const links = Array.from(nav.querySelectorAll("a[data-view]"));
+  if (!links.length) return nav;
+  const byView = new Map(links.map(link => [link.dataset.view, link]));
+  for (const link of links) {
+    const stroke = VIEW_ICONS[link.dataset.view];
+    if (stroke && link.firstElementChild?.tagName?.toLowerCase() === "svg") {
+      link.firstElementChild.replaceWith(svgIcon(stroke));
+    }
+  }
+  const known = new Set();
+  const children = [];
+  for (const group of groups) {
+    const members = group.views.filter(key => byView.has(key));
+    if (!members.length) continue;
+    children.push(el("span", group.label, "sidebar-caption"));
+    for (const key of members) {
+      children.push(byView.get(key));
+      known.add(key);
+    }
+  }
+  for (const link of links) if (!known.has(link.dataset.view)) children.push(link);
+  nav.replaceChildren(...children);
+  return nav;
+}
+
+const shellNav = document.querySelector(".sidebar nav");
+if (shellNav) {
+  const navObserver = new MutationObserver(() => {
+    navObserver.disconnect();
+    groupSidebarNav(shellNav, navGroups);
+  });
+  navObserver.observe(shellNav, { childList: true });
 }

@@ -10,7 +10,8 @@
 <body>
 <header id="topbar" hidden>
   <div class="topbar-right">
-    <button id="menu" class="icon-btn mobile" type="button" aria-label="منو" aria-expanded="false">منو</button>
+    <a class="btn-ghost" href="#results">پرش به محتوای اصلی</a>
+    <button id="menu" class="icon-btn mobile" type="button" aria-label="منو" aria-expanded="false" aria-controls="sidebar">منو</button>
     <a class="brand" href="/app/dashboard">
       <span class="mark" aria-hidden="true">R</span>
       <span class="brand-text"><strong>استودیو رله‌فورج</strong><small>RelayForge Studio</small></span>
@@ -106,7 +107,7 @@
         </div>
         <div id="view-header-actions" class="toolbar"></div>
       </div>
-      <div id="results" tabindex="-1"></div>
+      <div id="results" tabindex="-1" role="region" aria-label="محتوای نمای فعال"></div>
       <div id="actions"></div>
     </section>
   </div>
@@ -116,7 +117,7 @@
 
 <aside id="notifications" class="notification-drawer" hidden aria-label="اعلان‌ها"></aside>
 
-<dialog id="confirmation" class="modal-dialog">
+<dialog id="confirmation" class="modal-dialog" aria-labelledby="confirmation-title" aria-describedby="confirmation-copy">
   <form method="dialog" class="modal-body">
     <h2 id="confirmation-title">تأیید عملیات</h2>
     <p id="confirmation-copy"></p>
