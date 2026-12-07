@@ -1,0 +1,66 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================
+   RelayForge — Editorial Persian identity
+   Local Vazirmatn (self-hosted woff2, zero external CDN)
+   ============================================================ */
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("/fonts/Vazirmatn-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("/fonts/Vazirmatn-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
+  background: #f6f4ef;
+  color: #161b19;
+  font-variant-numeric: tabular-nums;
+}
+
+/* اُورلاین خطی هیرو — هویت نشریه‌ای */
+.hero-rule::after {
+  content: "";
+  display: block;
+  margin-block-start: 14px;
+  border-block-end: 1px solid #d2c9b8;
+  inline-size: clamp(120px, 40cqw, 240px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* لینک با زیرخط حاشیه‌ای */
+.link-quiet {
+  color: #0b6b5e;
+}
+.link-quiet:hover {
+  text-decoration: underline;
+}
