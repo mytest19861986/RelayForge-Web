@@ -23,7 +23,8 @@ def test_shop_orders_grant_idempotency_snapshot_and_isolation(db):
     # 2) Operator enables allow_orders for both tenants
     op = Client()
     assert request(
-        op, "POST", "/operator/login", {"token": os.environ["RF_OPERATOR_BEARER_TOKEN"]}
+        op, "POST", "/operator/login", {"token": os.environ["RF_OPERATOR_BEARER_TOKEN"]},
+        REMOTE_ADDR="192.0.2.233",
     ).status_code == 200
     for tid in (t1, t2):
         assert request(op, "PUT", f"/operator/tenants/{tid}/grants", {

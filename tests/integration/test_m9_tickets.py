@@ -41,7 +41,8 @@ def test_support_tickets_lifecycle_isolation_and_audit(db):
     # 3) Operator logs in, lists, replies, and updates status
     op = Client()
     assert request(
-        op, "POST", "/operator/login", {"token": os.environ["RF_OPERATOR_BEARER_TOKEN"]}
+        op, "POST", "/operator/login", {"token": os.environ["RF_OPERATOR_BEARER_TOKEN"]},
+        REMOTE_ADDR="192.0.2.223",
     ).status_code == 200
     op_list = expect(request(op, "GET", "/operator/tickets"), 200)["items"]
     assert any(item["id"] == tid for item in op_list)

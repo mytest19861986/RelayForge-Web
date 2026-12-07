@@ -206,7 +206,8 @@ def test_worker_dispatch_grant_consent_and_notification_enforcement(db, monkeypa
     ws = s["default_workspace_id"]
     op = Client()
     assert request(
-        op, "POST", "/operator/login", {"token": os.environ["RF_OPERATOR_BEARER_TOKEN"]}
+        op, "POST", "/operator/login", {"token": os.environ["RF_OPERATOR_BEARER_TOKEN"]},
+        REMOTE_ADDR="192.0.2.74",
     ).status_code == 200
 
     # Default grants for existing tenant: allow_source/destination/notification=True,
