@@ -13,7 +13,7 @@ from django.conf import settings
 from PIL import Image
 from test_m1_auth_rls_vault_and_shredding import expect, login, provision
 from test_m3_publishing_and_real_sigkill import CHANNEL, destination, publish
-from test_m4_ai_gateway_channel_and_learning import send
+from test_m4_ai_gateway_channel_and_learning import grant, send
 from test_m5_media_worker_podcast_and_auto_routes import daemon as daemon
 from test_m5_media_worker_podcast_and_auto_routes import worker_url
 
@@ -29,6 +29,8 @@ def test_50_tenant_mixed_load(db, daemon):
         name = f"load-{index:02d}"
         provision(name)
         account = login(name, REMOTE_ADDR=f"192.0.2.{index + 1}")
+        # M9 dispatcher gate: messenger consent per tenant workspace.
+        grant(account, "TELEGRAM_MESSENGER")
         secret = expect(
             send(
                 account,

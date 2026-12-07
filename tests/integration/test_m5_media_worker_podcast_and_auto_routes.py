@@ -515,6 +515,9 @@ def test_stock_album_delivery_and_reference_guard(db, account, monkeypatch):
             (eitaa,),
         )
     expect(send(account, "PATCH", f"/destinations/{eitaa}", {"is_enabled": True}), 200)
+    # M9 dispatcher gate: live messenger delivery needs explicit external consent.
+    grant(account, "TELEGRAM_MESSENGER")
+    grant(account, "EITAA_MESSENGER")
     draft = expect(
         send(
             account,
