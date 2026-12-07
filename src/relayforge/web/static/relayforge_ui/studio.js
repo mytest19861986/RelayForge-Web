@@ -61,11 +61,11 @@ function status(text) {
   }, 4500);
 }
 
-async function request(path, method = "GET", body) {
+async function request(path, method = "GET", body, opts) {
   const headers = {};
   if (method !== "GET") {
     if (!(body instanceof FormData)) headers["Content-Type"] = "application/json";
-    headers["Idempotency-Key"] = crypto.randomUUID();
+    headers["Idempotency-Key"] = opts?.idempotencyKey || crypto.randomUUID();
     if (csrf) headers["X-CSRFToken"] = csrf;
   }
   const response = await fetch("/api/v1" + path, {
@@ -1367,13 +1367,14 @@ function markFieldError(fieldWrap, input, text) {
   input.setAttribute("aria-describedby", error.id);
 }
 
-function networkNotice(detail) {
+function networkNotice(detail, retry) {
   const box = el("div", null, "notice danger-zone");
   box.append(
     el("strong", "خطای ارتباط با سرور"),
     el("p", detail || "ارتباط با سرور برقرار نشد؛ اتصال شبکه را بررسی کنید و دوباره تلاش کنید."),
   );
   box.setAttribute("role", "alert");
+  if (retry) box.append(button("تلاش مجدد", retry, "btn-outline"));
   return box;
 }
 
@@ -1544,149 +1545,251 @@ async function renderSupport(host, stamp) {
   await refreshList();
 }
 
+function failureBox(err, retry, detail) {
+  const wrap = el("div", null, "stack");
+  wrap.append(err.status ? errorNotice(err.status, detail) : networkNotice(null, retry));
+  if (err.status && retry) wrap.append(button("تلاش مجدد", retry, "btn-outline"));
+  return wrap;
+}
+
+let shopSelection = null;
+
+function idempotencyFor(store, payload) {
+  const sig = JSON.stringify(payload);
+  if (!store.key || store.sig !== sig) {
+    store.key = crypto.randomUUID();
+    store.sig = sig;
+  }
+  return store.key;
+}
+
 async function renderShop(host, stamp) {
+  const scope = workspace;
+  const alive = () => stamp === generation && scope === workspace;
+  if (shopSelection && shopSelection.scope !== scope) shopSelection = null;
+
+  host.replaceChildren(loadingState("در حال بارگذاری فروشگاه و سفارش‌ها…"));
   let products = [];
   let orders = [];
   try {
     const [pRes, oRes] = await Promise.all([query("/shop/products"), query("/shop/orders")]);
-    if (stamp !== generation) return;
+    if (!alive()) return;
     products = pRes.items || [];
     orders = oRes.items || [];
   } catch (err) {
-    if (stamp !== generation) return;
-    host.replaceChildren(
-      card(
-        "فروشگاه و سفارش‌ها",
-        el("div", "دسترسی فروشگاه و سفارش برای این حساب فعال نیست. از اپراتور بخواهید مجوز «سفارش‌ها» (allow_orders) را فعال کند.", "notice danger-zone"),
-      ),
-    );
+    if (!alive()) return;
+    if (err.status === 403) {
+      const notice = el("div", null, "notice danger-zone");
+      notice.setAttribute("role", "alert");
+      notice.append(
+        el("strong", "قابلیت فروشگاه برای این فضای کاری فعال نیست"),
+        el("p", "دسترسی به فروشگاه و سفارش‌ها برای این فضای کاری فعال نشده است؛ از اپراتور سامانه بخواهید مجوز «سفارش‌ها» (allow_orders) را برای این فضای کاری فعال کند."),
+      );
+      host.replaceChildren(card("فروشگاه و سفارش‌ها", notice));
+    } else {
+      host.replaceChildren(card("فروشگاه و سفارش‌ها", failureBox(err, () => show("shop"))));
+    }
     return;
   }
 
   const detailHost = el("div", null, "stack");
+  detailHost.append(emptyState({ title: "سفارشی برای مشاهده انتخاب نشده است", hint: "پس از انتخاب یک سفارش، پیش‌فاکتور، تاریخچهٔ وضعیت و عملیات آن در همین بخش نمایش داده می‌شود." }));
+
   async function openOrder(id) {
-    const o = await query("/shop/orders/" + encodeURIComponent(id));
-    const itemsTbl = table(
-      [
-        ["کالا (اسنپ‌شات)", "product_title_snapshot"],
-        ["قیمت واحد (ریال)", it => fa(it.unit_price_snapshot_rial)],
-        ["تعداد", it => fa(it.quantity)],
-        ["جمع ردیف", it => fa(it.line_total_rial)],
-      ],
-      o.items || [],
-    );
-    const histTbl = table(
-      [
-        ["از", it => it.from_status || "—"],
-        ["به", it => statusPill(it.to_status)],
-        ["نقش", "actor_role"],
-        ["یادداشت", "note"],
-        ["زمان", it => date(it.created_at)],
-      ],
-      o.history || [],
-    );
-    const actionsRow = el("div", null, "toolbar");
-    if (o.status === "PROFORMA") {
-      const recInput = el("input");
-      recInput.placeholder = "یادداشت یا کد پیگیری رسید آزمایشی...";
-      actionsRow.append(
-        recInput,
-        button("ثبت رسید آزمایشی", safe(async () => {
-          if (!recInput.value.trim()) return;
-          await request(scoped("/shop/orders/" + encodeURIComponent(id) + "/receipt"), "POST", { receipt_note: recInput.value.trim() });
-          status("رسید ثبت شد (وضعیت: RECEIPT_SUBMITTED).");
-          await renderShop(host, stamp);
-          await openOrder(id);
-        }), "btn-outline"),
-      );
+    const orderScope = workspace;
+    const orderAlive = () => stamp === generation && orderScope === workspace;
+    detailHost.replaceChildren(loadingState("در حال بارگذاری پیش‌فاکتور و جزئیات سفارش…"));
+    let o;
+    try {
+      o = await query("/shop/orders/" + encodeURIComponent(id));
+    } catch (err) {
+      if (orderAlive()) detailHost.replaceChildren(failureBox(err, () => openOrder(id)));
+      return;
     }
+    if (!orderAlive()) return;
+    shopSelection = { orderId: id, scope: workspace };
+
+    const itemsTbl = table([
+      ["کالا (اسنپ‌شات)", "product_title_snapshot"],
+      ["قیمت واحد (ریال)", it => fa(it.unit_price_snapshot_rial)],
+      ["تعداد", it => fa(it.quantity)],
+      ["جمع ردیف", it => fa(it.line_total_rial)],
+    ], o.items || []);
+    const histTbl = table([
+      ["از", it => it.from_status || "—"],
+      ["به", it => statusPill(it.to_status)],
+      ["نقش", "actor_role"],
+      ["یادداشت", "note"],
+      ["زمان", it => date(it.created_at)],
+    ], o.history || []);
+
+    const opsNotice = el("div", null, "stack");
+    const receiptBox = el("div", null, "form-stack");
+    const actionsRow = el("div", null, "toolbar");
+    const actionButtons = [];
+    const guard = { busy: false };
+    const runOrderOp = async (store, path, payload, doneMsg, btnNode, btnLabel, method = "POST") => {
+      if (guard.busy) return;
+      guard.busy = true; for (const b of actionButtons) b.disabled = true;
+      if (btnNode) btnNode.textContent = "در حال ثبت…";
+      try {
+        await request(scoped(path), method, payload, { idempotencyKey: idempotencyFor(store, payload) });
+        store.key = null;
+        if (!orderAlive()) return;
+        status(doneMsg);
+        shopSelection = { orderId: id, scope: workspace };
+        await show("shop");
+      } catch (err) {
+        if (!orderAlive()) return;
+        const conflict = err.status === 409;
+        opsNotice.replaceChildren(failureBox(
+          err,
+          conflict ? () => openOrder(id) : () => btnNode && btnNode.click(),
+          conflict ? "این عملیات با وضعیت فعلی سفارش هم‌خوانی ندارد؛ جزئیات سفارش دوباره بارگذاری می‌شود." : null,
+        ));
+      } finally {
+        guard.busy = false; for (const b of actionButtons) b.disabled = false;
+        if (btnNode) btnNode.textContent = btnLabel;
+      }
+    };
+
+    if (o.status === "PROFORMA") {
+      const recInput = el("input"); recInput.placeholder = "یادداشت یا کد پیگیری رسید آزمایشی...";
+      const recField = formField({ name: "receipt_note", label: "یادداشت یا کد پیگیری رسید", required: true }, recInput);
+      const recStore = { key: null, sig: "" };
+      const recBtn = button("ثبت رسید آزمایشی", async () => {
+        const note = recInput.value.trim();
+        markFieldError(recField, recInput, note ? null : "یادداشت یا کد پیگیری رسید را وارد کنید.");
+        if (!note || guard.busy) return;
+        await runOrderOp(recStore, "/shop/orders/" + encodeURIComponent(id) + "/receipt", { receipt_note: note }, "رسید ثبت شد (وضعیت: RECEIPT_SUBMITTED).", recBtn, "ثبت رسید آزمایشی");
+      }, "btn-outline");
+      actionButtons.push(recBtn);
+      receiptBox.append(recField, recBtn);
+    }
+
     const nextMap = {
       PROFORMA: ["PAID", "CANCELLED"],
       RECEIPT_SUBMITTED: ["PAID", "CANCELLED"],
       PAID: ["FULFILLED", "CANCELLED"],
     };
     for (const nextSt of nextMap[o.status] || []) {
-      actionsRow.append(
-        button("تغییر وضعیت به " + nextSt, safe(async () => {
-          await request(scoped("/shop/orders/" + encodeURIComponent(id) + "/status"), "PATCH", { status: nextSt, note: "تغییر وضعیت از پنل" });
-          status("وضعیت سفارش به " + nextSt + " تغییر یافت.");
-          await renderShop(host, stamp);
-          await openOrder(id);
-        }), nextSt === "CANCELLED" ? "btn-outline" : "btn-primary"),
-      );
+      const stStore = { key: null, sig: "" };
+      const stBtn = button("تغییر وضعیت به " + nextSt, async () => {
+        await runOrderOp(stStore, "/shop/orders/" + encodeURIComponent(id) + "/status", { status: nextSt, note: "تغییر وضعیت از پنل" }, "وضعیت سفارش به " + nextSt + " تغییر یافت.", stBtn, "تغییر وضعیت به " + nextSt, "PATCH");
+      }, nextSt === "CANCELLED" ? "btn-outline" : "btn-primary");
+      actionButtons.push(stBtn);
+      actionsRow.append(stBtn);
     }
+
     detailHost.replaceChildren(
       card(
         "پیش‌فاکتور و جزئیات سفارش — " + o.customer_name,
         statusPill(o.status),
         el("p", "جمع کل پیش‌فاکتور: " + fa(o.total_amount_rial) + " ریال"),
         itemsTbl,
+        receiptBox,
         actionsRow,
+        opsNotice,
         el("h3", "تاریخچه وضعیت سفارش"),
         histTbl,
       ),
     );
   }
 
-  const prodForm = el("form", null, "stack");
-  const skuIn = el("input"); skuIn.required = true; skuIn.placeholder = "کد کالا (SKU) مثلاً SKU-01";
-  const titleIn = el("input"); titleIn.required = true; titleIn.placeholder = "نام کالا";
-  const priceIn = el("input"); priceIn.type = "number"; priceIn.min = "0"; priceIn.required = true; priceIn.placeholder = "قیمت واحد (ریال)";
-  prodForm.append(skuIn, titleIn, priceIn, button("ثبت کالا", null, "btn-primary"));
-  prodForm.onsubmit = safe(async e => {
+  const prodForm = el("form", null, "form-stack");
+  prodForm.noValidate = true;
+  const skuIn = el("input"); const skuField = formField({ name: "sku", label: "کد کالا (SKU)", required: true }, skuIn);
+  const titleIn = el("input"); const titleField = formField({ name: "title", label: "نام کالا", required: true }, titleIn);
+  const priceIn = el("input"); const priceField = formField({ name: "unit_price_rial", label: "قیمت واحد (ریال)", required: true }, priceIn);
+  const prodBtn = el("button", "ثبت کالا", "btn-primary"); prodBtn.type = "submit";
+  prodForm.append(skuField, titleField, priceField, prodBtn);
+  const prodNotice = el("div", null, "stack");
+  const prodIdem = { key: null, sig: "" };
+  let prodBusy = false;
+  prodForm.onsubmit = async e => {
     e.preventDefault();
-    await request(scoped("/shop/products"), "POST", {
-      sku: skuIn.value.trim(), title: titleIn.value.trim(), unit_price_rial: Number(priceIn.value),
-    });
-    status("کالا ثبت شد.");
-    await renderShop(host, stamp);
-  });
+    const sku = skuIn.value.trim(); const title = titleIn.value.trim(); const price = Number(priceIn.value);
+    markFieldError(skuField, skuIn, sku ? null : "کد کالا (SKU) را وارد کنید.");
+    markFieldError(titleField, titleIn, title ? null : "نام کالا را وارد کنید.");
+    markFieldError(priceField, priceIn, price > 0 ? null : "قیمت واحد باید عددی بزرگ‌تر از صفر باشد.");
+    if (!sku || !title || !(price > 0) || prodBusy) return;
+    prodBusy = true; prodBtn.disabled = true; prodBtn.textContent = "در حال ثبت…";
+    try {
+      const payload = { sku, title, unit_price_rial: price };
+      await request(scoped("/shop/products"), "POST", payload, { idempotencyKey: idempotencyFor(prodIdem, payload) });
+      prodIdem.key = null;
+      if (!alive()) return;
+      status("کالا ثبت شد.");
+      await show("shop");
+    } catch (err) {
+      if (alive()) prodNotice.replaceChildren(failureBox(err, () => prodForm.requestSubmit()));
+    } finally {
+      prodBusy = false; prodBtn.disabled = false; prodBtn.textContent = "ثبت کالا";
+    }
+  };
 
-  const orderForm = el("form", null, "stack");
-  const custIn = el("input"); custIn.required = true; custIn.placeholder = "نام مشتری";
-  const contactIn = el("input"); contactIn.placeholder = "شماره تماس یا شناسه مشتری";
-  const prodSel = el("select");
-  for (const p of products) {
-    const opt = el("option", p.title + " (" + fa(p.unit_price_rial) + " ریال)");
-    opt.value = p.id;
-    prodSel.append(opt);
-  }
-  const qtyIn = el("input"); qtyIn.type = "number"; qtyIn.min = "1"; qtyIn.value = "1"; qtyIn.required = true;
-  orderForm.append(custIn, contactIn, prodSel, qtyIn, button("ثبت سفارش و صدور پیش‌فاکتور", null, "btn-primary"));
-  orderForm.onsubmit = safe(async e => {
+  const orderForm = el("form", null, "form-stack");
+  orderForm.noValidate = true;
+  const custIn = el("input"); const custField = formField({ name: "customer_name", label: "نام مشتری", required: true }, custIn);
+  const contactIn = el("input"); const contactField = formField({ name: "customer_contact", label: "شماره تماس یا شناسه مشتری" }, contactIn);
+  const prodSel = el("select"); const prodSelField = formField({ name: "product_id", label: "کالا", required: true }, prodSel);
+  setOptions(prodSel, products, p => p.title + " (" + fa(p.unit_price_rial) + " ریال)");
+  const qtyIn = el("input"); const qtyField = formField({ name: "quantity", label: "تعداد", required: true }, qtyIn);
+  qtyIn.type = "number"; qtyIn.min = "1"; qtyIn.value = "1";
+  const orderBtn = el("button", "ثبت سفارش و صدور پیش‌فاکتور", "btn-primary"); orderBtn.type = "submit";
+  orderForm.append(custField, contactField, prodSelField, qtyField, orderBtn);
+  const orderNotice = el("div", null, "stack");
+  const orderIdem = { key: null, sig: "" };
+  let orderBusy = false;
+  orderForm.onsubmit = async e => {
     e.preventDefault();
-    if (!prodSel.value) return status("ابتدا یک کالا تعریف کنید.");
-    const created = await request(scoped("/shop/orders"), "POST", {
-      customer_name: custIn.value.trim(),
-      customer_contact: contactIn.value.trim(),
-      items: [{ product_id: prodSel.value, quantity: Number(qtyIn.value) }],
-    });
-    status("سفارش و پیش‌فاکتور ثبت شد.");
-    await renderShop(host, stamp);
-    if (created?.id) await openOrder(created.id);
-  });
+    const customer = custIn.value.trim(); const quantity = Number(qtyIn.value);
+    markFieldError(custField, custIn, customer ? null : "نام مشتری را وارد کنید.");
+    markFieldError(prodSelField, prodSel, prodSel.value ? null : "یک کالا برای سفارش انتخاب کنید.");
+    markFieldError(qtyField, qtyIn, quantity >= 1 ? null : "تعداد باید عددی مساوی یا بزرگ‌تر از ۱ باشد.");
+    if (!customer || !prodSel.value || !(quantity >= 1) || orderBusy) return;
+    orderBusy = true; orderBtn.disabled = true; orderBtn.textContent = "در حال ثبت…";
+    try {
+      const payload = {
+        customer_name: customer,
+        customer_contact: contactIn.value.trim(),
+        items: [{ product_id: prodSel.value, quantity }],
+      };
+      const created = await request(scoped("/shop/orders"), "POST", payload, { idempotencyKey: idempotencyFor(orderIdem, payload) });
+      orderIdem.key = null;
+      if (!alive()) return;
+      status("سفارش و پیش‌فاکتور ثبت شد.");
+      shopSelection = created?.id ? { orderId: created.id, scope: workspace } : null;
+      await show("shop");
+    } catch (err) {
+      if (alive()) orderNotice.replaceChildren(failureBox(err, () => orderForm.requestSubmit()));
+    } finally {
+      orderBusy = false; orderBtn.disabled = false; orderBtn.textContent = "ثبت سفارش و صدور پیش‌فاکتور";
+    }
+  };
 
-  const ordersCard = card(
-    "سفارش‌های ثبت‌شده",
+  const ordersCard = card("سفارش‌های ثبت‌شده",
     orders.length
-      ? table(
-          [
-            ["مشتری", "customer_name"],
-            ["وضعیت", it => statusPill(it.status)],
-            ["جمع کل (ریال)", it => fa(it.total_amount_rial)],
-            ["تاریخ", it => date(it.created_at)],
-            ["عملیات", it => button("پیش‌فاکتور / وضعیت", safe(() => openOrder(it.id)), "btn-outline btn-sm")],
-          ],
-          orders,
-        )
-      : el("p", "هنوز سفارشی ثبت نشده است.", "empty"),
+      ? table([
+          ["مشتری", "customer_name"],
+          ["وضعیت", it => statusPill(it.status)],
+          ["جمع کل (ریال)", it => fa(it.total_amount_rial)],
+          ["تاریخ", it => date(it.created_at)],
+          ["عملیات", it => button("پیش‌فاکتور / وضعیت", () => openOrder(it.id), "btn-outline btn-sm")],
+        ], orders)
+      : emptyState({ title: "هنوز سفارشی ثبت نشده است", hint: "با فرم «ثبت سفارش جدید» اولین سفارش و پیش‌فاکتور این فضای کاری را ثبت کنید." }),
   );
+
   host.replaceChildren(
-    card("تعریف کالا", prodForm),
-    card("ثبت سفارش جدید", products.length ? orderForm : el("p", "برای ثبت سفارش، ابتدا حداقل یک کالا تعریف کنید.", "empty")),
+    card("تعریف کالا", prodForm, prodNotice),
+    card("ثبت سفارش جدید",
+      products.length ? orderForm : emptyState({ title: "برای ثبت سفارش ابتدا حداقل یک کالا تعریف کنید", hint: "از فرم «تعریف کالا» یک محصول با کد SKU و قیمت واحد ثبت کنید." }),
+      orderNotice,
+    ),
     ordersCard,
     detailHost,
   );
+  if (shopSelection?.orderId) await openOrder(shopSelection.orderId);
 }
 
 const RENDERERS = {
