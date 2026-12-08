@@ -30,7 +30,7 @@ function AuthCard() {
         tenant_slug: String(form.get("tenant_slug") ?? ""),
       });
       // نشست در کوکی HttpOnly سرور قرار می‌گیرد؛ چیزی در مرورگر ذخیره نمی‌شود.
-      router.push(`/studio?ws=${session.default_workspace_id}`);
+      router.push(`/dashboard?ws=${session.default_workspace_id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "ورود ناموفق بود؛ اتصال را بررسی کنید.");
     } finally {
