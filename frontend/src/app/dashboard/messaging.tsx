@@ -1,13 +1,15 @@
 "use client";
 
 /**
- * بخش «ارسال پیام‌ها» داشبورد کاربر — M-MSG-1 / P2-NEXT-003.
+ * بخش «ارسال پیام‌ها» داشبورد کاربر — M-MSG-1 / P2-NEXT-003 → P2-NEXT-004.
  *
  * نمای «مبدأ پیام» (?view=sources):
  *   ۴ تب پیام‌رسان (ایتا | بله | تلگرام | روبیکا) با تنظیمات تخصصی هرکدام؛
  *   تلگرام دو حالت اتصال (حساب کاربری API ID/Hash در برابر ربات BotFather)
  *   با کارت راهنمای محدودیت‌ها؛ حالت دریافت زنده/آرشیو؛ سقف حجم فایل؛
- *   فیلتر محتوای مستقل برای هر مبدأ؛ انتخاب چک‌باکسی مقصدهای موازی زیر هر مبدأ.
+ *   فیلتر محتوای مستقل برای هر مبدأ + جایگزینی هوشمند (Find & Replace)؛
+ *   انتخاب چک‌باکسی مقصدهای موازی زیر هر مبدأ.
+ *   P2-NEXT-004: دکمهٔ حذف هر مبدأ (با تأییدیه) از طریق PATCH is_active=false.
  *
  * نمای «مقصد پیام» (?view=destinations):
  *   ۴ تب/فیلتر پیام‌رسان برای ساخت، مشاهده، ویرایش و حذف مقصدها با برچسب یکتا.
@@ -35,12 +37,14 @@ import {
   AlertTriangle,
   CheckCircle2,
   Power,
+  Repeat,
 } from "lucide-react";
 import { EmptyState } from "@/lib/dash";
 import {
   ApiError,
   listSources,
   createSource,
+  updateSource,
   listDestinations,
   createDestination,
   updateDestination,
@@ -104,7 +108,7 @@ const MEDIA_KINDS: { key: string; fa: string }[] = [
 
 function ErrorNote({ text }: { text: string }) {
   return (
-    <p className="flex items-start gap-1.5 rounded-lg bg-dashAccentSoft px-3 py-2 text-xs leading-5 text-dashAccentStrong">
+    <p className="flex items-start gap-1.5 rounded-lg bg-rose/10 px-3 py-2 text-xs leading-5 text-rose">
       <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       <span>{text}</span>
     </p>
@@ -113,14 +117,14 @@ function ErrorNote({ text }: { text: string }) {
 
 function SuccessNote({ text }: { text: string }) {
   return (
-    <p className="flex items-start gap-1.5 rounded-lg bg-dashOk/10 px-3 py-2 text-xs leading-5 text-dashOk">
+    <p className="flex items-start gap-1.5 rounded-lg bg-mint/10 px-3 py-2 text-xs leading-5 text-mint">
       <CheckCircle2 className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       <span>{text}</span>
     </p>
   );
 }
 
-/** تب‌های ۴ پیام‌رسان — ظاهر یکدست */
+/** تب‌های ۴ پیام‌رسان — ظاهر یکدست تم تاریک پاستلی */
 function MessengerTabs({
   tab,
   onChange,
@@ -142,7 +146,7 @@ function MessengerTabs({
           aria-selected={tab === t.key}
           onClick={() => onChange(t.key)}
           className={`min-w-[72px] flex-1 whitespace-nowrap rounded-lg px-4 py-2.5 text-[13px] font-semibold transition ${
-            tab === t.key ? "bg-dashAccent/12 text-dashAccentStrong" : "text-dashMuted hover:bg-dashSurface2"
+            tab === t.key ? "bg-lavender/15 text-lavender" : "text-dashMuted hover:bg-dashSurface2"
           }`}
         >
           {t.fa}
@@ -153,7 +157,7 @@ function MessengerTabs({
 }
 
 const inputCls =
-  "w-full rounded-lg border border-dashLine bg-dashBg px-3 py-2.5 text-xs outline-none transition focus:border-dashAccent";
+  "w-full rounded-lg border border-dashLine bg-dashSurface2 px-3 py-2.5 text-xs text-dashInk outline-none transition focus:border-lavender";
 
 /* ============================================================
    نمای «مبدأ پیام» — هستهٔ مایلستون M-MSG-1
@@ -357,7 +361,7 @@ export function SourcesView({ wsId }: { wsId: string }) {
       {webhookToken ? (
         <div className="mt-3 rounded-xl border border-dashLine bg-dashSurface p-4">
           <p className="flex items-center gap-1.5 text-xs font-bold">
-            <ShieldCheck className="size-4 text-dashOk" aria-hidden />
+            <ShieldCheck className="size-4 text-mint" aria-hidden />
             کلید پل وب‌هوک این مبدا (فقط یک‌بار نمایش داده می‌شود):
           </p>
           <p className="mt-2 break-all rounded-lg bg-dashSurface2 px-3 py-2 font-mono text-[11px] text-dashInk" dir="ltr">
@@ -374,7 +378,7 @@ export function SourcesView({ wsId }: { wsId: string }) {
         {/* ---------- کارت افزودن مبدا ---------- */}
         <form onSubmit={submitSource} className="rounded-xl border border-dashLine bg-dashSurface p-4">
           <h3 className="flex items-center gap-2 text-sm font-bold">
-            <Radio className="size-4 text-dashAccentStrong" aria-hidden />
+            <Radio className="size-4 text-rose" aria-hidden />
             افزودن مبدا در {MESSENGER_TABS.find((t) => t.key === tab)?.fa}
           </h3>
 
@@ -384,8 +388,8 @@ export function SourcesView({ wsId }: { wsId: string }) {
               <legend className="text-[11px] font-bold text-dashMuted">حالت اتصال</legend>
               <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label
-                  className={`cursor-pointer rounded-xl border p-3 transition has-checked:border-dashAccent has-checked:bg-dashAccent/5 ${
-                    form.tgMode === "account" ? "border-dashAccent bg-dashAccent/5" : "border-dashLine"
+                  className={`cursor-pointer rounded-xl border p-3 transition has-checked:border-lavender has-checked:bg-lavender/10 ${
+                    form.tgMode === "account" ? "border-lavender bg-lavender/10" : "border-dashLine"
                   }`}
                 >
                   <span className="flex items-start gap-2.5">
@@ -394,7 +398,7 @@ export function SourcesView({ wsId }: { wsId: string }) {
                       name="tg-mode"
                       checked={form.tgMode === "account"}
                       onChange={() => set("tgMode", "account")}
-                      className="mt-0.5 size-4 shrink-0 accent-[#ff6b6b]"
+                      className="mt-0.5 size-4 shrink-0 accent-[#a78bfa]"
                     />
                     <span>
                       <span className="block text-xs font-bold">حساب کاربری تلگرام (API ID و API Hash)</span>
@@ -405,8 +409,8 @@ export function SourcesView({ wsId }: { wsId: string }) {
                   </span>
                 </label>
                 <label
-                  className={`cursor-pointer rounded-xl border p-3 transition has-checked:border-dashAccent has-checked:bg-dashAccent/5 ${
-                    form.tgMode === "bot" ? "border-dashAccent bg-dashAccent/5" : "border-dashLine"
+                  className={`cursor-pointer rounded-xl border p-3 transition has-checked:border-lavender has-checked:bg-lavender/10 ${
+                    form.tgMode === "bot" ? "border-lavender bg-lavender/10" : "border-dashLine"
                   }`}
                 >
                   <span className="flex items-start gap-2.5">
@@ -415,13 +419,13 @@ export function SourcesView({ wsId }: { wsId: string }) {
                       name="tg-mode"
                       checked={form.tgMode === "bot"}
                       onChange={() => set("tgMode", "bot")}
-                      className="mt-0.5 size-4 shrink-0 accent-[#ff6b6b]"
+                      className="mt-0.5 size-4 shrink-0 accent-[#a78bfa]"
                     />
                     <span>
                       <span className="block text-xs font-bold">ربات تلگرام (توکن BotFather)</span>
                       <span className="mt-1 block text-[11px] leading-5 text-dashMuted">
                         مناسب دریافت زندهٔ پیام‌های جدید در کانال‌هایی که ربات در آن‌ها ادمین است.
-                        <span className="font-semibold text-dashWarn"> خواندن آرشیو قدیمی ممکن نیست.</span>
+                        <span className="font-semibold text-lemon"> خواندن آرشیو قدیمی ممکن نیست.</span>
                       </span>
                     </span>
                   </span>
@@ -543,7 +547,7 @@ export function SourcesView({ wsId }: { wsId: string }) {
           <button
             type="submit"
             disabled={busy}
-            className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg bg-dashAccent px-3 py-3 text-xs font-bold text-white transition hover:bg-dashAccentStrong disabled:opacity-60"
+            className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg bg-rose px-3 py-3 text-xs font-bold text-dashBg transition hover:bg-rose/80 disabled:opacity-60"
           >
             <Plus className="size-4" aria-hidden />
             {busy ? "در حال ثبت…" : "ثبت مبدا"}
@@ -574,6 +578,15 @@ export function SourcesView({ wsId }: { wsId: string }) {
 
 /* ---------- کارت هر مبدا: انتخاب مقصدهای موازی + حالت دریافت + سقف فایل + فیلتر ---------- */
 
+/** یک ردیف جایگزینی هوشمند: مبدأ (متن/آیدی/هشتگ) → جایگزین (خالی = حذف کامل) */
+interface ReplaceRow {
+  id: number;
+  from: string;
+  to: string;
+}
+
+let replaceRowSeq = 1;
+
 function SourceCard({
   wsId,
   source,
@@ -602,6 +615,9 @@ function SourceCard({
   const [removeWords, setRemoveWords] = useState("");
   const [dropLinks, setDropLinks] = useState(false);
   const [dropHashtags, setDropHashtags] = useState(false);
+  /** P2-NEXT-004: ردیف‌های جایگزینی هوشمند زیر فیلتر محتوای هر مبدأ */
+  const [replaceRows, setReplaceRows] = useState<ReplaceRow[]>([]);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [ok, setOk] = useState("");
@@ -625,11 +641,15 @@ function SourceCard({
     return { op: "ALL", children };
   };
 
-  /** ساخت transform_rules واقعی (strip_phrases) + پنجرهٔ آرشیو و سقف فایل در سیاست مسیر */
+  /** ساخت transform_rules واقعی (strip_phrases + replace_pairs) + پنجرهٔ آرشیو و سقف فایل */
   const buildTransform = (): Record<string, unknown> => {
     const transform: Record<string, unknown> = {};
     const strip = splitWords(removeWords);
     if (strip.length) transform.strip_phrases = strip;
+    const pairs = replaceRows
+      .map((r) => ({ from: r.from.trim(), to: r.to.trim() }))
+      .filter((p) => p.from.length > 0);
+    if (pairs.length) transform.replace_pairs = pairs;
     if (mode === "archive")
       transform.archive_window = {
         start_message_id: startMsg.trim() ? Number(startMsg.trim()) : null,
@@ -639,6 +659,28 @@ function SourceCard({
     if (maxFileMb.trim()) transform.max_media_mb = Number(maxFileMb.trim());
     return transform;
   };
+
+  /** P2-NEXT-004: حذف نرم مبدا با تأییدیه — PATCH is_active=false */
+  const removeSource = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      await updateSource(wsId, source.id, { is_active: false });
+      setConfirmingDelete(false);
+      onChanged();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "خطا در حذف مبدا");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addReplaceRow = () =>
+    setReplaceRows((prev) => [...prev, { id: replaceRowSeq++, from: "", to: "" }]);
+  const removeReplaceRow = (id: number) =>
+    setReplaceRows((prev) => prev.filter((r) => r.id !== id));
+  const setReplaceRow = (id: number, key: "from" | "to", value: string) =>
+    setReplaceRows((prev) => prev.map((r) => (r.id === id ? { ...r, [key]: value } : r)));
 
   const activateTransfer = async () => {
     setBusy(true);
@@ -695,13 +737,45 @@ function SourceCard({
             {KIND_FA[source.source_kind] ?? source.source_kind} — {source.canonical_channel_id}
           </p>
         </div>
-        <span
-          className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${
-            source.is_active ? "bg-dashOk/10 text-dashOk" : "bg-dashWarn/10 text-dashWarn"
-          }`}
-        >
-          {source.is_active ? "فعال" : "غیرفعال"}
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <span
+            className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+              source.is_active ? "bg-mint/10 text-mint" : "bg-lemon/10 text-lemon"
+            }`}
+          >
+            {source.is_active ? "فعال" : "غیرفعال"}
+          </span>
+          {confirmingDelete ? (
+            <>
+              <button
+                type="button"
+                onClick={removeSource}
+                disabled={busy}
+                className="flex items-center gap-1.5 rounded-lg bg-rose px-3 py-1.5 text-[11px] font-bold text-dashBg transition disabled:opacity-60"
+              >
+                <Trash2 className="size-3.5" aria-hidden />
+                تأیید حذف
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(false)}
+                className="rounded-lg border border-dashLine px-3 py-1.5 text-[11px] font-bold text-dashMuted"
+              >
+                انصراف
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmingDelete(true)}
+              aria-label={`حذف مبدا ${source.display_title}`}
+              className="flex items-center gap-1.5 rounded-lg border border-dashLine bg-dashSurface2 px-3 py-1.5 text-[11px] font-bold text-rose transition hover:border-rose/40"
+            >
+              <Trash2 className="size-3.5" aria-hidden />
+              حذف
+            </button>
+          )}
+        </div>
       </div>
 
       {err ? (
@@ -730,7 +804,7 @@ function SourceCard({
             {destinations.map((d) => (
               <label
                 key={d.id}
-                className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-dashLine px-3 py-2 text-xs transition has-checked:border-dashAccent has-checked:bg-dashAccent/5"
+                className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-dashLine px-3 py-2 text-xs transition has-checked:border-lavender has-checked:bg-lavender/10"
               >
                 <input
                   type="checkbox"
@@ -740,7 +814,7 @@ function SourceCard({
                       e.target.checked ? [...prev, d.id] : prev.filter((x) => x !== d.id),
                     )
                   }
-                  className="size-4 shrink-0 accent-[#ff6b6b]"
+                  className="size-4 shrink-0 accent-[#a78bfa]"
                   aria-label={`${PLATFORM_FA[d.platform]} — ${d.display_name}`}
                 />
                 <span className="min-w-0 flex-1 truncate">
@@ -759,17 +833,17 @@ function SourceCard({
       <fieldset className="mt-4">
         <legend className="text-[11px] font-bold text-dashMuted">حالت دریافت پست</legend>
         <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-          <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-dashLine px-3 py-2.5 text-xs transition has-checked:border-dashAccent has-checked:bg-dashAccent/5">
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-dashLine px-3 py-2.5 text-xs transition has-checked:border-lavender has-checked:bg-lavender/10">
             <input
               type="radio"
               name={`mode-${source.id}`}
               checked={mode === "live"}
               onChange={() => setMode("live")}
-              className="mt-0.5 size-4 accent-[#ff6b6b]"
+              className="mt-0.5 size-4 accent-[#a78bfa]"
             />
             <span>
               <span className="block font-semibold">
-                <Clock className="ms-1 inline size-3.5 text-dashOk" aria-hidden />
+                <Clock className="ms-1 inline size-3.5 text-mint" aria-hidden />
                 زنده — فقط پست‌های جدید
               </span>
               <span className="mt-0.5 block text-[10px] text-dashMuted">از لحظهٔ فعال‌سازی به بعد</span>
@@ -778,7 +852,7 @@ function SourceCard({
           <label
             className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-xs transition ${
               archiveCapable
-                ? "cursor-pointer border-dashLine has-checked:border-dashAccent has-checked:bg-dashAccent/5"
+                ? "cursor-pointer border-dashLine has-checked:border-lavender has-checked:bg-lavender/10"
                 : "cursor-not-allowed border-dashLine opacity-60"
             }`}
             title={archiveCapable ? undefined : "خواندن آرشیو قدیمی در حالت ربات ممکن نیست"}
@@ -789,11 +863,11 @@ function SourceCard({
               checked={mode === "archive"}
               onChange={() => archiveCapable && setMode("archive")}
               disabled={!archiveCapable}
-              className="mt-0.5 size-4 accent-[#ff6b6b]"
+              className="mt-0.5 size-4 accent-[#a78bfa]"
             />
             <span>
               <span className="block font-semibold">
-                <Archive className="ms-1 inline size-3.5 text-dashInfo" aria-hidden />
+                <Archive className="ms-1 inline size-3.5 text-sky" aria-hidden />
                 آرشیو کانال
               </span>
               <span className="mt-0.5 block text-[10px] text-dashMuted">
@@ -862,13 +936,13 @@ function SourceCard({
           {MEDIA_KINDS.map((m) => (
             <label
               key={m.key}
-              className="flex cursor-pointer items-center gap-1.5 rounded-full border border-dashLine px-3 py-1.5 text-[11px] transition has-checked:border-dashAccent has-checked:bg-dashAccent/5"
+              className="flex cursor-pointer items-center gap-1.5 rounded-full border border-dashLine px-3 py-1.5 text-[11px] transition has-checked:border-lavender has-checked:bg-lavender/10"
             >
               <input
                 type="checkbox"
                 checked={mediaKinds.includes(m.key)}
                 onChange={(e) => toggleMedia(m.key, e.target.checked)}
-                className="size-3.5 accent-[#ff6b6b]"
+                className="size-3.5 accent-[#a78bfa]"
               />
               {m.fa}
             </label>
@@ -910,13 +984,71 @@ function SourceCard({
           />
         </label>
 
+        {/* جایگزینی هوشمند (Find & Replace) — P2-NEXT-004 */}
+        <div className="mt-3 rounded-lg border border-dashLine bg-dashSurface2/50 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-[11px] font-bold text-dashMuted">
+              <Repeat className="size-3.5 text-violet" aria-hidden />
+              جایگزینی هوشمند (متن / آیدی / هشتگ)
+            </p>
+            <button
+              type="button"
+              onClick={addReplaceRow}
+              className="flex items-center gap-1 rounded-lg bg-violet/15 px-2.5 py-1.5 text-[11px] font-bold text-violet transition hover:bg-violet/25"
+            >
+              <Plus className="size-3.5" aria-hidden />
+              افزودن ردیف
+            </button>
+          </div>
+          {replaceRows.length === 0 ? (
+            <p className="mt-2 text-[11px] leading-5 text-dashMuted">
+              ردیفی نیست؛ «افزودن ردیف» را بزنید تا مثلاً @old_channel → @my_channel یا #قدیمی → #جدید
+              تعریف کنید (جایگزین خالی یعنی حذف کامل).
+            </p>
+          ) : (
+            <div className="mt-2 space-y-2">
+              {replaceRows.map((row) => (
+                <div key={row.id} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-1.5">
+                  <input
+                    value={row.from}
+                    onChange={(e) => setReplaceRow(row.id, "from", e.target.value)}
+                    placeholder="مبدأ (متن/آیدی/هشتگ)"
+                    dir="auto"
+                    className={inputCls}
+                    aria-label={`عبارت مبدأ ردیف ${row.id}`}
+                  />
+                  <span className="text-[11px] font-bold text-dashMuted" aria-hidden>
+                    ←
+                  </span>
+                  <input
+                    value={row.to}
+                    onChange={(e) => setReplaceRow(row.id, "to", e.target.value)}
+                    placeholder="جایگزین (خالی = حذف کامل)"
+                    dir="auto"
+                    className={inputCls}
+                    aria-label={`عبارت جایگزین ردیف ${row.id}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeReplaceRow(row.id)}
+                    aria-label={`حذف ردیف جایگزینی ${row.id}`}
+                    className="flex size-8 items-center justify-center rounded-lg border border-dashLine text-rose transition hover:border-rose/40"
+                  >
+                    <X className="size-3.5" aria-hidden />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         <div className="mt-3 flex flex-wrap gap-3">
           <label className="flex cursor-pointer items-center gap-2 text-[11px] font-semibold">
             <input
               type="checkbox"
               checked={dropLinks}
               onChange={(e) => setDropLinks(e.target.checked)}
-              className="size-4 accent-[#ff6b6b]"
+              className="size-4 accent-[#a78bfa]"
             />
             <Link2 className="size-3.5 text-dashMuted" aria-hidden />
             حذف پیام‌های دارای لینک
@@ -926,7 +1058,7 @@ function SourceCard({
               type="checkbox"
               checked={dropHashtags}
               onChange={(e) => setDropHashtags(e.target.checked)}
-              className="size-4 accent-[#ff6b6b]"
+              className="size-4 accent-[#a78bfa]"
             />
             <Hash className="size-3.5 text-dashMuted" aria-hidden />
             حذف پیام‌های دارای هشتگ
@@ -938,7 +1070,7 @@ function SourceCard({
         type="button"
         onClick={activateTransfer}
         disabled={busy || selDests.length === 0}
-        className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg bg-dashAccent px-3 py-3 text-xs font-bold text-white transition hover:bg-dashAccentStrong disabled:opacity-50"
+        className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg bg-rose px-3 py-3 text-xs font-bold text-dashBg transition hover:bg-rose/80 disabled:opacity-50"
       >
         <Send className="size-4" aria-hidden />
         {busy ? "در حال ساخت مسیر…" : "فعال‌سازی انتقال موازی"}
@@ -962,7 +1094,7 @@ function SourceCard({
                   onClick={() => toggleRoute(r)}
                   disabled={busy}
                   className={`flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition disabled:opacity-50 ${
-                    r.is_enabled ? "bg-dashOk/10 text-dashOk" : "bg-dashSurface text-dashMuted ring-1 ring-dashLine"
+                    r.is_enabled ? "bg-mint/10 text-mint" : "bg-dashSurface2 text-dashMuted ring-1 ring-dashLine"
                   }`}
                 >
                   <Power className="size-3" aria-hidden />
@@ -1067,7 +1199,7 @@ export function DestinationsView({ wsId }: { wsId: string }) {
         {/* فرم افزودن مقصد */}
         <form onSubmit={submitDestination} className="rounded-xl border border-dashLine bg-dashSurface p-4">
           <h3 className="flex items-center gap-2 text-sm font-bold">
-            <Send className="size-4 text-dashInfo" aria-hidden />
+            <Send className="size-4 text-sky" aria-hidden />
             افزودن مقصد در {MESSENGER_TABS.find((t) => t.key === tab)?.fa}
           </h3>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -1129,7 +1261,7 @@ export function DestinationsView({ wsId }: { wsId: string }) {
           <button
             type="submit"
             disabled={busy}
-            className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg bg-dashAccent px-3 py-3 text-xs font-bold text-white transition hover:bg-dashAccentStrong disabled:opacity-60"
+            className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg bg-rose px-3 py-3 text-xs font-bold text-dashBg transition hover:bg-rose/80 disabled:opacity-60"
           >
             <Plus className="size-4" aria-hidden />
             {busy ? "در حال ثبت…" : "ثبت مقصد"}
@@ -1218,14 +1350,14 @@ function DestinationCard({
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           <span
             className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
-              destination.is_enabled ? "bg-dashOk/10 text-dashOk" : "bg-dashWarn/10 text-dashWarn"
+              destination.is_enabled ? "bg-mint/10 text-mint" : "bg-lemon/10 text-lemon"
             }`}
           >
             {destination.is_enabled ? "فعال" : "متوقف"}
           </span>
           <span
             className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
-              destination.publish_verified_at ? "bg-dashInfo/10 text-dashInfo" : "bg-dashSurface2 text-dashMuted"
+              destination.publish_verified_at ? "bg-sky/10 text-sky" : "bg-dashSurface2 text-dashMuted"
             }`}
           >
             {destination.publish_verified_at ? "تأیید انتشار دارد" : "تأیید انتشار ندارد"}
@@ -1257,7 +1389,7 @@ function DestinationCard({
               type="checkbox"
               checked={enabled}
               onChange={(e) => setEnabled(e.target.checked)}
-              className="size-4 accent-[#ff6b6b]"
+              className="size-4 accent-[#a78bfa]"
             />
             ارسال به این مقصد روشن باشد
             <span className="text-[10px] font-normal text-dashMuted">
@@ -1269,7 +1401,7 @@ function DestinationCard({
               type="button"
               onClick={saveEdit}
               disabled={busy || !name.trim()}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-dashAccent px-3 py-2.5 text-xs font-bold text-white transition hover:bg-dashAccentStrong disabled:opacity-60"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-rose px-3 py-2.5 text-xs font-bold text-dashBg transition hover:bg-rose/80 disabled:opacity-60"
             >
               <CheckCircle2 className="size-4" aria-hidden />
               ذخیرهٔ تغییرات
@@ -1295,7 +1427,7 @@ function DestinationCard({
           <button
             type="button"
             onClick={() => setEditing(true)}
-            className="flex items-center gap-1.5 rounded-lg border border-dashLine bg-dashSurface px-3 py-2 text-[11px] font-bold text-dashInk transition hover:border-dashAccent"
+            className="flex items-center gap-1.5 rounded-lg border border-dashLine bg-dashSurface px-3 py-2 text-[11px] font-bold text-dashInk transition hover:border-lavender"
           >
             <Pencil className="size-3.5" aria-hidden />
             ویرایش
@@ -1306,7 +1438,7 @@ function DestinationCard({
                 type="button"
                 onClick={removeDestination}
                 disabled={busy}
-                className="flex items-center gap-1.5 rounded-lg bg-dashAccentStrong px-3 py-2 text-[11px] font-bold text-white transition disabled:opacity-60"
+                className="flex items-center gap-1.5 rounded-lg bg-rose px-3 py-2 text-[11px] font-bold text-dashBg transition disabled:opacity-60"
               >
                 <Trash2 className="size-3.5" aria-hidden />
                 تأیید حذف
@@ -1323,7 +1455,7 @@ function DestinationCard({
             <button
               type="button"
               onClick={() => setConfirming(true)}
-              className="flex items-center gap-1.5 rounded-lg border border-dashLine bg-dashSurface px-3 py-2 text-[11px] font-bold text-dashAccentStrong transition hover:border-dashAccentStrong"
+              className="flex items-center gap-1.5 rounded-lg border border-dashLine bg-dashSurface px-3 py-2 text-[11px] font-bold text-rose transition hover:border-rose/40"
             >
               <Trash2 className="size-3.5" aria-hidden />
               حذف

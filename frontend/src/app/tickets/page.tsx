@@ -87,13 +87,14 @@ function TicketsBody() {
 
   const nav: NavItem[] = [
     { href: `/dashboard?ws=${wsId}`, label: "نمای کلی", icon: LayoutDashboard },
-    { href: `/dashboard?ws=${wsId}&view=transfer`, label: "مبدا و انتقال", icon: ArrowLeftRight },
+    { href: `/dashboard?ws=${wsId}&view=sources`, label: "مبدأ پیام", icon: ArrowLeftRight, iconTone: "lemon" },
+    { href: `/dashboard?ws=${wsId}&view=destinations`, label: "مقصد پیام", icon: Send },
     { href: `/tickets?ws=${wsId}`, label: "تیکت پشتیبانی", icon: LifeBuoy },
     { href: `/orders?ws=${wsId}`, label: "سفارش‌ها", icon: ShoppingBag },
   ];
   const bottomNav: NavItem[] = [
     { href: `/dashboard?ws=${wsId}`, label: "خانه", icon: LayoutDashboard },
-    { href: `/dashboard?ws=${wsId}&view=transfer`, label: "انتقال", icon: ArrowLeftRight },
+    { href: `/dashboard?ws=${wsId}&view=sources`, label: "مبدأ", icon: ArrowLeftRight },
     { href: `/tickets?ws=${wsId}`, label: "پشتیبانی", icon: LifeBuoy },
     { href: `/orders?ws=${wsId}`, label: "سفارش‌ها", icon: ShoppingBag },
     { href: `/dashboard?ws=${wsId}&view=notifications`, label: "بیشتر", icon: Bell },
@@ -111,12 +112,12 @@ function TicketsBody() {
           <p className="mt-1 text-xs text-dashMuted">سؤال یا مشکلی دارید؟ تیکت ثبت کنید تا تیم پشتیبانی پاسخ دهد.</p>
         </div>
 
-        {err ? <p className="rounded-lg bg-dashAccentSoft px-3 py-2 text-xs text-dashAccentStrong">{err}</p> : null}
+        {err ? <p className="rounded-lg bg-rose/10 px-3 py-2 text-xs text-rose">{err}</p> : null}
 
         {/* فرم تیکت جدید */}
         <form onSubmit={submit} className="space-y-3 rounded-xl border border-dashLine bg-dashSurface p-4 sm:p-5">
           <h2 className="flex items-center gap-2 text-sm font-bold">
-            <Plus className="size-4 text-dashAccentStrong" aria-hidden /> ثبت تیکت جدید
+            <Plus className="size-4 text-rose" aria-hidden /> ثبت تیکت جدید
           </h2>
           <input
             value={subject}
@@ -125,7 +126,7 @@ function TicketsBody() {
             required
             minLength={2}
             maxLength={200}
-            className="w-full rounded-lg border border-dashLine bg-dashBg px-3.5 py-2.5 text-sm outline-none focus:border-dashAccent"
+            className="w-full rounded-lg border border-dashLine bg-dashSurface2 text-dashInk px-3.5 py-2.5 text-sm outline-none focus:border-lavender"
           />
           <textarea
             value={message}
@@ -135,12 +136,12 @@ function TicketsBody() {
             minLength={2}
             maxLength={4000}
             rows={4}
-            className="w-full rounded-lg border border-dashLine bg-dashBg px-3.5 py-2.5 text-sm outline-none focus:border-dashAccent"
+            className="w-full rounded-lg border border-dashLine bg-dashSurface2 text-dashInk px-3.5 py-2.5 text-sm outline-none focus:border-lavender"
           />
           <button
             type="submit"
             disabled={busy}
-            className="flex items-center gap-1.5 rounded-lg bg-dashAccent px-5 py-2.5 text-sm font-bold text-white transition hover:bg-dashAccentStrong disabled:opacity-60"
+            className="flex items-center gap-1.5 rounded-lg bg-rose px-5 py-2.5 text-sm font-bold text-dashBg transition hover:bg-rose/80 disabled:opacity-60"
           >
             <Send className="size-4" aria-hidden />
             ارسال تیکت
@@ -156,7 +157,7 @@ function TicketsBody() {
             ) : (
               <DataTable columns={["موضوع", "وضعیت", "ایجاد", "آخرین به‌روزرسانی", ""]}>
                 {tickets.map((t) => (
-                  <tr key={t.id} className="cursor-pointer transition hover:bg-dashSurface2/60" onClick={() => openTicket(t.id)}>
+                  <tr key={t.id} className="cursor-pointer transition hover:bg-dashSurface2" onClick={() => openTicket(t.id)}>
                     <td className="px-4 py-3 font-semibold">{t.subject}</td>
                     <td className="px-4 py-3"><StatusChip status={t.status} /></td>
                     <td className="px-4 py-3 text-xs text-dashMuted">
@@ -165,7 +166,7 @@ function TicketsBody() {
                     <td className="px-4 py-3 text-xs text-dashMuted">
                       {new Date(t.updated_at).toLocaleDateString("fa-IR")}
                     </td>
-                    <td className="px-4 py-3 text-xs font-semibold text-dashAccentStrong">مشاهده ←</td>
+                    <td className="px-4 py-3 text-xs font-semibold text-rose">مشاهده ←</td>
                   </tr>
                 ))}
               </DataTable>
@@ -190,7 +191,7 @@ function TicketsBody() {
                       : "bg-dashSurface2 text-dashInk"
                   }`}
                 >
-                  <p className={`mb-1 text-[10px] font-bold ${m.author_role === "USER" ? "text-dashAccentStrong" : "text-dashInfo"}`}>
+                  <p className={`mb-1 text-[10px] font-bold ${m.author_role === "USER" ? "text-rose" : "text-sky"}`}>
                     {m.author_role === "USER" ? "شما" : "پشتیبانی"} — {m.author_label}
                   </p>
                   <p className="whitespace-pre-wrap">{m.body_text}</p>
@@ -206,13 +207,13 @@ function TicketsBody() {
                   value={reply}
                   onChange={(e) => setReply(e.target.value)}
                   placeholder="پاسخ خود را بنویسید…"
-                  className="min-w-0 flex-1 rounded-lg border border-dashLine bg-dashBg px-3.5 py-2.5 text-sm outline-none focus:border-dashAccent"
+                  className="min-w-0 flex-1 rounded-lg border border-dashLine bg-dashSurface2 text-dashInk px-3.5 py-2.5 text-sm outline-none focus:border-lavender"
                 />
                 <button
                   type="button"
                   onClick={() => void sendReply()}
                   disabled={busy || !reply.trim()}
-                  className="flex shrink-0 items-center gap-1.5 rounded-lg bg-dashAccent px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                  className="flex shrink-0 items-center gap-1.5 rounded-lg bg-rose px-4 py-2.5 text-sm font-bold text-dashBg disabled:opacity-50"
                 >
                   <Send className="size-4" aria-hidden /> ارسال
                 </button>

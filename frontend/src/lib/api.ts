@@ -144,6 +144,8 @@ export interface SessionInfo {
   tenant_id: string;
   default_workspace_id: string;
   csrf_token: string;
+  /** P2-NEXT-004: نام نمایشی کاربر برای بنر «سلام، …» داشبورد */
+  user_display_name?: string;
 }
 
 export async function login(input: LoginInput): Promise<SessionInfo> {
@@ -256,6 +258,33 @@ export function createSource(wsId: string, input: SourceInput): Promise<{ identi
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+/** PATCH /workspaces/{ws}/sources/{id} — ویرایش عنوان / حذف نرم (is_active=false) — P2-NEXT-004 */
+export interface SourcePatch {
+  display_title?: string;
+  is_active?: boolean;
+}
+
+export function updateSource(wsId: string, sourceId: string, patch: SourcePatch): Promise<unknown> {
+  return request<unknown>(`/workspaces/${wsId}/sources/${sourceId}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+/* --- حساب جاری (برای نام نمایشی بنر خوش‌آمد) --- */
+
+export interface CurrentTenant {
+  id: string;
+  slug: string;
+  display_name: string;
+  status: string;
+  role: string;
+}
+
+export function currentTenant(): Promise<CurrentTenant> {
+  return request<CurrentTenant>("/tenants/current");
 }
 
 /* --- مقصد (destinations) --- */

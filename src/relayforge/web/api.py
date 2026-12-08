@@ -449,6 +449,8 @@ def login(request, data: schemas.Login):
         user_id = candidate["user_id"]
         set_context(tenant_id, user_id)
         session_id, token, csrf = uuid4(), secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        display = first(
+            "SELECT display_name FROM app.users WHERE id = %s", (user_id,))
         rows("""
             INSERT INTO app.web_sessions
                 (id, tenant_id, user_id, token_hash_sha256, csrf_token_hash_sha256, expires_at)
@@ -459,6 +461,7 @@ def login(request, data: schemas.Login):
     response = JsonResponse({
         "tenant_id": tenant_id, "default_workspace_id": candidate["default_workspace_id"],
         "role": candidate["role"], "csrf_token": csrf,
+        "user_display_name": display["display_name"] if display else "",
     })
     response.set_cookie(name, token, max_age=SESSION_SECONDS, secure=name == COOKIE,
                         httponly=True, samesite="Lax", path="/")

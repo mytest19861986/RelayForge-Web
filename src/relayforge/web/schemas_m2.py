@@ -45,6 +45,11 @@ class DestinationPatch(Schema):
     is_archived: Annotated[bool, Field(strict=True)] | None = None
 
 
+class SourcePatch(Schema):
+    display_title: Label | None = None
+    is_active: Annotated[bool, Field(strict=True)] | None = None
+
+
 class TestPublishInput(Schema):
     explicit_user_confirmation: Literal[True]
     text: Annotated[str, Field(min_length=1, max_length=8192)] = "پیام آزمایشی RelayForge"

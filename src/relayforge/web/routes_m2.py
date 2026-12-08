@@ -255,6 +255,18 @@ def test_source(request, wsId: UUID, sourceId: UUID):
     return ack(request, identifier=sourceId, **info)
 
 
+@router.patch("/workspaces/{wsId}/sources/{sourceId}")
+def patch_source(request, wsId: UUID, sourceId: UUID, data: dto.SourcePatch):
+    require_permission(request, "manage_workspaces")
+    scoped_source(wsId, sourceId, for_update=True)
+    rows("""
+        UPDATE app.sources SET display_title = COALESCE(%s, display_title),
+            is_active = COALESCE(%s, is_active) WHERE id = %s
+    """, (data.display_title, data.is_active, sourceId))
+    audit(request, "SOURCE_UPDATED", "SOURCE", sourceId, workspace=wsId)
+    return ack(request, identifier=sourceId)
+
+
 @router.post("/workspaces/{wsId}/sources/{sourceId}/exports/presign")
 def export_presign(request, wsId: UUID, sourceId: UUID, data: dto.ExportInput):
     if disk_state() == "CRITICAL":

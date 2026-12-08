@@ -41,7 +41,7 @@ export default function AdminLoginPage() {
       <div className="w-full max-w-md">
         <div className="mb-6 text-center">
           <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-dashDark text-dashOnDark shadow-lg">
-            <ShieldCheck className="size-7 text-dashAccent" aria-hidden />
+            <ShieldCheck className="size-7 text-rose" aria-hidden />
           </span>
           <h1 className="mt-4 text-lg font-bold">ورود اپراتور رله‌فورج</h1>
           <p className="mt-1 text-xs text-dashMuted">
@@ -54,7 +54,7 @@ export default function AdminLoginPage() {
           className="space-y-4 rounded-2xl border border-dashLine bg-dashSurface p-6 shadow-[0_8px_30px_rgba(22,23,48,0.06)]"
         >
           {err ? (
-            <p className="rounded-lg bg-dashAccentSoft px-3 py-2 text-xs font-semibold text-dashAccentStrong">{err}</p>
+            <p className="rounded-lg bg-rose/10 px-3 py-2 text-xs font-semibold text-rose">{err}</p>
           ) : null}
 
           <label className="block">
@@ -71,13 +71,13 @@ export default function AdminLoginPage() {
                 autoFocus
                 autoComplete="current-password"
                 placeholder="توکن اختصاصی اپراتور"
-                className="min-w-0 flex-1 rounded-lg border border-dashLine bg-dashBg px-3 py-2.5 text-sm outline-none focus:border-dashAccent"
+                className="min-w-0 flex-1 rounded-lg border border-dashLine bg-dashSurface2 text-dashInk px-3 py-2.5 text-sm outline-none focus:border-lavender"
               />
               <button
                 type="button"
                 onClick={() => setShow((v) => !v)}
                 aria-pressed={show}
-                className="flex items-center rounded-lg border border-dashLine bg-white px-3 text-xs text-dashMuted"
+                className="flex items-center rounded-lg border border-dashLine bg-dashSurface2 px-3 text-xs text-dashMuted"
               >
                 {show ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
               </button>
@@ -87,7 +87,7 @@ export default function AdminLoginPage() {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-lg bg-dashAccent px-4 py-2.5 text-sm font-bold text-white transition hover:bg-dashAccentStrong disabled:opacity-60"
+            className="w-full rounded-lg bg-rose px-4 py-2.5 text-sm font-bold text-dashBg transition hover:bg-rose/80 disabled:opacity-60"
           >
             {busy ? "در حال بررسی…" : "ورود به پنل اپراتور"}
           </button>

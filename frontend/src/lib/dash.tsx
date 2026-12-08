@@ -1,10 +1,12 @@
 "use client";
 
 /**
- * اجزای مشترک پوستهٔ داشبورد RelayForge (P2-NEXT-002 → P2-NEXT-003).
- * سبک بصری: سایدبار تیره ۲۸۰px + هدر شریکی + نوار پایین ۵ تبه روی موبایل.
- * P2-NEXT-003: پشتیبانی از زیرمنوی بازشو (گروه «ارسال پیام‌ها») و
- * تشخیص آیتم فعال بر اساس pathname + پارامترهای query (مثل ?view=).
+ * اجزای مشترک پوستهٔ داشبورد RelayForge (P2-NEXT-002 → 004).
+ * P2-NEXT-004: تم تاریک پاستلی مطابق مرجع source-cast.ir/dashboard —
+ * سایدبار ۲۵۶px راست‌چین با آیکون‌باکس‌های مربعی رنگی، آیتم فعال با
+ * box-shadow inset 3px + گرادیانت پاستلی، دکمهٔ تمام‌عرض Rose «خروج»،
+ * کارت‌های KPI با گرادیانت مورب ۱۴۵ درجه و دکمهٔ خنثی سطح ۲.
+ * P2-NEXT-003: زیرمنوی بازشو + تشخیص آیتم فعال بر اساس pathname+query.
  * بدون localStorage/sessionStorage؛ نشست فقط با کوکی HttpOnly سرور.
  */
 
@@ -13,10 +15,6 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   LayoutDashboard,
-  ArrowLeftRight,
-  LifeBuoy,
-  ShoppingBag,
-  Bell,
   Menu,
   LogOut,
   X,
@@ -32,20 +30,35 @@ export interface NavItem {
   href: string;
   label: string;
   icon: typeof LayoutDashboard;
+  /** آیکون‌باکس مربعی رنگی مرجع (رنگ پاستلی) */
+  iconTone?: IconTone;
   /** زیرمنوی بازشو (مثلاً گروه «ارسال پیام‌ها») */
   children?: NavChild[];
 }
 
+export type IconTone = "lavender" | "mint" | "lemon" | "pink" | "sky" | "rose" | "gold" | "violet";
+
+const TONE_BOX: Record<IconTone, string> = {
+  lavender: "bg-lavender/15 text-lavender",
+  mint: "bg-mint/15 text-mint",
+  lemon: "bg-lemon/15 text-lemon",
+  pink: "bg-pinkPastel/15 text-pinkPastel",
+  sky: "bg-sky/15 text-sky",
+  rose: "bg-rose/15 text-rose",
+  gold: "bg-gold/15 text-gold",
+  violet: "bg-violet/15 text-violet",
+};
+
 export function statusColor(status: string): string {
   switch (status) {
     case "OPEN":
-      return "bg-dashInfo/10 text-dashInfo";
+      return "bg-sky/10 text-sky";
     case "IN_PROGRESS":
-      return "bg-dashAccent/10 text-dashAccentStrong";
+      return "bg-violet/15 text-violet";
     case "WAITING_CUSTOMER":
-      return "bg-dashWarn/10 text-dashWarn";
+      return "bg-lemon/10 text-lemon";
     case "CLOSED":
-      return "bg-dashOk/10 text-dashOk";
+      return "bg-mint/10 text-mint";
     default:
       return "bg-dashSurface2 text-dashMuted";
   }
@@ -58,43 +71,54 @@ export const STATUS_FA: Record<string, string> = {
   CLOSED: "بسته",
 };
 
-/** کارت KPI — عدد درشت + زیرنویس + نوار رنگی، مطابق مرجع بصری */
+/** نوع گرادیانت کارت KPI — مورب ۱۴۵ درجهٔ پاستلی مطابق مرجع */
+export type KpiTone = "lemon" | "mint" | "gold" | "violet";
+
+const KPI_TONE_CLASS: Record<KpiTone, string> = {
+  lemon: "dash-kpi dash-kpi-lemon",
+  mint: "dash-kpi dash-kpi-mint",
+  gold: "dash-kpi dash-kpi-gold",
+  violet: "dash-kpi dash-kpi-violet",
+};
+
+const KPI_TONE_TEXT: Record<KpiTone, string> = {
+  lemon: "text-lemon",
+  mint: "text-mint",
+  gold: "text-gold",
+  violet: "text-violet",
+};
+
+/** کارت KPI — گرادیانت مورب ۱۴۵ درجه + حاشیهٔ رنگی شفاف ۲۵٪ مطابق مرجع */
 export function KpiCard({
   value,
   label,
   hint,
-  tone = "accent",
+  tone = "violet",
 }: {
   value: ReactNode;
   label: string;
   hint?: string;
-  tone?: "accent" | "ok" | "warn" | "info" | "dark";
+  tone?: KpiTone | "accent" | "ok" | "warn" | "info" | "dark";
 }) {
-  const tones: Record<string, string> = {
-    accent: "text-dashAccentStrong",
-    ok: "text-dashOk",
-    warn: "text-dashWarn",
-    info: "text-dashInfo",
-    dark: "text-dashInk",
-  };
-  const bars: Record<string, string> = {
-    accent: "bg-dashAccent",
-    ok: "bg-dashOk",
-    warn: "bg-dashWarn",
-    info: "bg-dashInfo",
-    dark: "bg-dashInk/30",
-  };
+  // تن‌های قدیمی به نزدیک‌ترین پاستل مرجع نگاشت می‌شوند
+  const mapped: KpiTone =
+    tone === "ok" || tone === "info"
+      ? "mint"
+      : tone === "warn"
+        ? "lemon"
+        : tone === "dark"
+          ? "gold"
+          : "violet";
   return (
-    <div className="relative overflow-hidden rounded-xl border border-dashLine bg-dashSurface p-4 shadow-[0_1px_2px_rgba(22,23,48,0.04)] sm:p-5">
-      <span className={`absolute inset-y-0 right-0 w-1 ${bars[tone]}`} aria-hidden />
-      <p className={`kpi-value text-2xl sm:text-[26px] ${tones[tone]}`}>{value}</p>
+    <div className={`${KPI_TONE_CLASS[mapped]} group`}>
+      <p className={`kpi-value text-2xl sm:text-[26px] ${KPI_TONE_TEXT[mapped]}`}>{value}</p>
       <p className="mt-1 text-xs text-dashMuted">{label}</p>
       {hint ? <p className="mt-0.5 text-[11px] text-dashMuted/70">{hint}</p> : null}
     </div>
   );
 }
 
-/** جدول استاندارد داشبورد با هدر روشن و ردیف‌های جدا با خط ظریف */
+/** جدول استاندارد داشبورد تاریک با هدر سطح ۲ */
 export function DataTable({
   columns,
   children,
@@ -122,7 +146,7 @@ export function DataTable({
 
 export function EmptyState({ text, action }: { text: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-dashLine bg-dashSurface px-6 py-10 text-center">
+    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-dashLineStrong bg-dashSurface px-6 py-10 text-center">
       <p className="text-sm text-dashMuted">{text}</p>
       {action}
     </div>
@@ -152,7 +176,16 @@ function urlsEqual(current: string, href: string): boolean {
   return true;
 }
 
-/** پوستهٔ داشبورد: سایدبار تیره (دسکتاپ) / کشویی + نوار پایین (موبایل) */
+/** آیکون‌باکس مربعی رنگی مرجع برای آیتم‌های سایدبار */
+function IconBox({ icon: Icon, tone = "lavender" }: { icon: typeof LayoutDashboard; tone?: IconTone }) {
+  return (
+    <span className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${TONE_BOX[tone]}`}>
+      <Icon className="size-[17px]" aria-hidden />
+    </span>
+  );
+}
+
+/** پوستهٔ داشبورد: سایدبار تیره پاستلی (دسکتاپ) / کشویی + نوار پایین (موبایل) */
 export function DashboardShell({
   nav,
   brand,
@@ -191,9 +224,9 @@ export function DashboardShell({
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 px-5 pb-5 pt-6">
         {/* نشان رله‌فورج: دو شِورون روبه‌رو + گره مرکزی */}
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-dashDark2 text-dashOnDark">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-dashSurface2 text-dashOnDark">
           <svg viewBox="0 0 24 24" className="size-6" aria-hidden>
-            <path d="M8.5 7.5 5 11l3.5 3.5" stroke="#ff6b6b" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            <path d="M8.5 7.5 5 11l3.5 3.5" stroke="#c4b5fd" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
             <path d="M15.5 7.5 19 11l-3.5 3.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
             <circle cx="12" cy="11" r="2" fill="currentColor" />
           </svg>
@@ -205,7 +238,7 @@ export function DashboardShell({
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="ms-auto rounded-lg p-1.5 text-dashOnDarkMuted hover:bg-dashDark2 lg:hidden"
+          className="ms-auto rounded-lg p-1.5 text-dashOnDarkMuted hover:bg-dashSurface2 lg:hidden"
           aria-label="بستن منو"
         >
           <X className="size-5" />
@@ -219,13 +252,13 @@ export function DashboardShell({
                 type="button"
                 aria-expanded={isGroupOpen(item)}
                 onClick={() => setOpenGroups((prev) => ({ ...prev, [item.href]: !isGroupOpen(item) }))}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-semibold transition ${
+                className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-[13px] font-semibold transition ${
                   groupActive(item)
-                    ? "bg-dashAccent/15 text-dashOnDark shadow-[inset_3px_0_0_0_#ff6b6b]"
-                    : "text-dashOnDarkMuted hover:bg-dashDark2 hover:text-dashOnDark"
+                    ? "dash-item-active text-dashOnDark"
+                    : "text-dashOnDarkMuted hover:bg-dashSurface2 hover:text-dashOnDark"
                 }`}
               >
-                <item.icon className="size-[18px] shrink-0" aria-hidden />
+                <IconBox icon={item.icon} tone={item.iconTone ?? "lavender"} />
                 <span className="flex-1 text-start">{item.label}</span>
                 <ChevronDown
                   className={`size-4 shrink-0 transition-transform ${isGroupOpen(item) ? "rotate-180" : ""}`}
@@ -233,7 +266,7 @@ export function DashboardShell({
                 />
               </button>
               {isGroupOpen(item) ? (
-                <div className="mb-1 mt-1 space-y-0.5 border-s border-white/10 ps-2 ms-[21px]">
+                <div className="mb-1 mt-1 space-y-0.5 border-s border-dashLineStrong ps-2 ms-[19px]">
                   {item.children.map((child) => (
                     <Link
                       key={child.href}
@@ -241,8 +274,8 @@ export function DashboardShell({
                       aria-current={isActive(child.href) ? "page" : undefined}
                       className={`block rounded-lg px-3 py-2 text-[12.5px] transition ${
                         isActive(child.href)
-                          ? "bg-dashAccent/15 font-bold text-dashOnDark"
-                          : "text-dashOnDarkMuted hover:bg-dashDark2 hover:text-dashOnDark"
+                          ? "bg-lavender/10 font-bold text-lavender"
+                          : "text-dashOnDarkMuted hover:bg-dashSurface2 hover:text-dashOnDark"
                       }`}
                     >
                       {child.label}
@@ -256,27 +289,27 @@ export function DashboardShell({
               key={item.href}
               href={item.href}
               aria-current={isActive(item.href) ? "page" : undefined}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-semibold transition ${
+              className={`flex items-center gap-3 rounded-xl px-2.5 py-2 text-[13px] font-semibold transition ${
                 isActive(item.href)
-                  ? "bg-dashAccent/15 text-dashOnDark shadow-[inset_3px_0_0_0_#ff6b6b]"
-                  : "text-dashOnDarkMuted hover:bg-dashDark2 hover:text-dashOnDark"
+                  ? "dash-item-active text-dashOnDark"
+                  : "text-dashOnDarkMuted hover:bg-dashSurface2 hover:text-dashOnDark"
               }`}
             >
-              <item.icon className="size-[18px] shrink-0" aria-hidden />
+              <IconBox icon={item.icon} tone={item.iconTone ?? "lavender"} />
               {item.label}
             </Link>
           ),
         )}
       </nav>
       {footerAction ? (
-        <div className="border-t border-white/10 p-4">
+        <div className="border-t border-dashLine p-4">
           <button
             type="button"
             onClick={() => {
               setOpen(false);
               footerAction.onClick();
             }}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 px-3 py-2.5 text-xs font-semibold text-dashOnDarkMuted transition hover:border-dashAccent/40 hover:text-dashOnDark"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose/10 px-3 py-2.5 text-xs font-bold text-rose transition hover:bg-rose/20"
           >
             <LogOut className="size-4" aria-hidden />
             {footerAction.label}
@@ -291,22 +324,30 @@ export function DashboardShell({
       {/* پس‌زمینهٔ تیره هنگام باز بودن کشویی موبایل */}
       {open ? (
         <div
-          className="fixed inset-0 z-30 bg-black/50 lg:hidden"
+          className="fixed inset-0 z-30 bg-black/60 lg:hidden"
           onClick={() => setOpen(false)}
           aria-hidden
         />
       ) : null}
 
-      {/* سایدبار: ثابت دسکتاپ، کشویی موبایل */}
+      {/* سایدبار: ثابت دسکتاپ (۲۵۶px مطابق مرجع)، کشویی موبایل (۲۸۰px) */}
       <aside
         data-open={open}
-        className="dash-sidebar dash-safe-top fixed inset-y-0 right-0 z-40 flex w-[280px] flex-col"
+        className="dash-sidebar dash-safe-top fixed inset-y-0 right-0 z-40 hidden w-[256px] flex-col border-s border-dashLine lg:flex"
+      >
+        {SidebarBody}
+      </aside>
+      {/* کشویی موبایل: همان بدنه با عرض ۲۸۰px */}
+      <aside
+        data-open={open}
+        className="dash-sidebar dash-safe-top fixed inset-y-0 right-0 z-40 flex w-[280px] flex-col lg:hidden"
+        style={{ visibility: open ? "visible" : "hidden" }}
       >
         {SidebarBody}
       </aside>
 
       {/* بدنهٔ اصلی */}
-      <div className="lg:ms-[280px]">
+      <div className="lg:ms-[256px]">
         {/* هدر شناور موبایل */}
         <header className="dash-safe-top sticky top-0 z-20 border-b border-dashLine bg-dashBg/90 backdrop-blur lg:hidden">
           <div className="flex items-center justify-between px-4 py-3">
@@ -335,7 +376,7 @@ export function DashboardShell({
             href={item.href}
             aria-current={isActive(item.href) ? "page" : undefined}
             className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-[10px] font-semibold transition ${
-              isActive(item.href) ? "text-dashAccentStrong" : "text-dashMuted"
+              isActive(item.href) ? "text-lavender" : "text-dashMuted"
             }`}
           >
             <item.icon className="size-5" aria-hidden />

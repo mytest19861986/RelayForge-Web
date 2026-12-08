@@ -8,7 +8,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ShoppingBag, LayoutDashboard, ArrowLeftRight, LifeBuoy, Bell, Package } from "lucide-react";
+import { ShoppingBag, LayoutDashboard, ArrowLeftRight, LifeBuoy, Bell, Package, Send } from "lucide-react";
 import { DashboardShell, DataTable, EmptyState, type NavItem } from "@/lib/dash";
 import { ApiError, listOrders, type ShopOrder } from "@/lib/api";
 
@@ -22,13 +22,13 @@ const ORDER_STATUS_FA: Record<string, string> = {
 function orderStatusChip(status: string): string {
   switch (status) {
     case "NEW":
-      return "bg-dashInfo/10 text-dashInfo";
+      return "bg-sky/10 text-sky";
     case "PAID":
-      return "bg-dashWarn/10 text-dashWarn";
+      return "bg-lemon/10 text-lemon";
     case "FULFILLED":
-      return "bg-dashOk/10 text-dashOk";
+      return "bg-mint/10 text-mint";
     case "CANCELLED":
-      return "bg-dashAccent/10 text-dashAccentStrong";
+      return "bg-rose/10 text-rose";
     default:
       return "bg-dashSurface2 text-dashMuted";
   }
@@ -58,13 +58,14 @@ function OrdersBody() {
 
   const nav: NavItem[] = [
     { href: `/dashboard?ws=${wsId}`, label: "نمای کلی", icon: LayoutDashboard },
-    { href: `/dashboard?ws=${wsId}&view=transfer`, label: "مبدا و انتقال", icon: ArrowLeftRight },
+    { href: `/dashboard?ws=${wsId}&view=sources`, label: "مبدأ پیام", icon: ArrowLeftRight, iconTone: "lemon" },
+    { href: `/dashboard?ws=${wsId}&view=destinations`, label: "مقصد پیام", icon: Send },
     { href: `/tickets?ws=${wsId}`, label: "تیکت پشتیبانی", icon: LifeBuoy },
     { href: `/orders?ws=${wsId}`, label: "سفارش‌ها", icon: ShoppingBag },
   ];
   const bottomNav: NavItem[] = [
     { href: `/dashboard?ws=${wsId}`, label: "خانه", icon: LayoutDashboard },
-    { href: `/dashboard?ws=${wsId}&view=transfer`, label: "انتقال", icon: ArrowLeftRight },
+    { href: `/dashboard?ws=${wsId}&view=sources`, label: "مبدأ", icon: ArrowLeftRight },
     { href: `/tickets?ws=${wsId}`, label: "پشتیبانی", icon: LifeBuoy },
     { href: `/orders?ws=${wsId}`, label: "سفارش‌ها", icon: ShoppingBag },
     { href: `/dashboard?ws=${wsId}&view=notifications`, label: "بیشتر", icon: Bell },
@@ -90,14 +91,14 @@ function OrdersBody() {
           </div>
         </div>
 
-        {err ? <p className="rounded-lg bg-dashAccentSoft px-3 py-2 text-xs text-dashAccentStrong">{err}</p> : null}
+        {err ? <p className="rounded-lg bg-rose/10 px-3 py-2 text-xs text-rose">{err}</p> : null}
 
         <section>
           {orders.length === 0 ? (
             <EmptyState
               text="هنوز سفارشی ثبت نکرده‌اید."
               action={
-                <Link href="/#plans" className="rounded-lg bg-dashAccent px-4 py-2 text-xs font-bold text-white">
+                <Link href="/#plans" className="rounded-lg bg-rose px-4 py-2 text-xs font-bold text-dashBg">
                   مشاهدهٔ پلن‌ها
                 </Link>
               }
@@ -105,7 +106,7 @@ function OrdersBody() {
           ) : (
             <DataTable columns={["مشتری", "تماس", "وضعیت", "مبلغ (ریال)", "یادداشت رسید", "تاریخ ثبت"]}>
               {orders.map((o) => (
-                <tr key={o.id} className="transition hover:bg-dashSurface2/60">
+                <tr key={o.id} className="transition hover:bg-dashSurface2">
                   <td className="px-4 py-3 font-semibold">
                     <span className="flex items-center gap-2">
                       <Package className="size-4 text-dashMuted" aria-hidden />

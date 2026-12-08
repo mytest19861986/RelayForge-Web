@@ -226,7 +226,7 @@ function AdminBody() {
       <EmptyState
         text="نشست اپراتور معتبر نیست؛ لطفاً دوباره وارد شوید."
         action={
-          <a href="/admin/login" className="rounded-lg bg-dashAccent px-4 py-2 text-xs font-bold text-white">
+          <a href="/admin/login" className="rounded-lg bg-rose px-4 py-2 text-xs font-bold text-dashBg">
             ورود اپراتور
           </a>
         }
@@ -264,7 +264,7 @@ function AdminBody() {
             type="button"
             onClick={() => setSection(s)}
             className={`whitespace-nowrap rounded-lg px-4 py-2 text-xs font-semibold ${
-              activeSection === s ? "bg-dashAccent/12 text-dashAccentStrong" : "text-dashMuted"
+              activeSection === s ? "bg-lavender/15 text-lavender" : "text-dashMuted"
             }`}
           >
             {SECTION_FA[s]}
@@ -272,7 +272,7 @@ function AdminBody() {
         ))}
       </div>
 
-      {err ? <p className="mb-4 rounded-lg bg-dashAccentSoft px-3 py-2 text-xs font-semibold text-dashAccentStrong">{err}</p> : null}
+      {err ? <p className="mb-4 rounded-lg bg-rose/10 px-3 py-2 text-xs font-semibold text-rose">{err}</p> : null}
 
       {/* ---------- نمای کلی ---------- */}
       {activeSection === "overview" ? (
@@ -297,7 +297,7 @@ function AdminBody() {
               ) : (
                 <DataTable columns={["موضوع", "حساب کاربری", "وضعیت", "آخرین تغییر"]}>
                   {tickets.slice(0, 6).map((t) => (
-                    <tr key={t.id} className="cursor-pointer transition hover:bg-dashSurface2/60" onClick={() => { setSection("tickets"); openTicket(t.id); }}>
+                    <tr key={t.id} className="cursor-pointer transition hover:bg-dashSurface2" onClick={() => { setSection("tickets"); openTicket(t.id); }}>
                       <td className="px-4 py-3 font-semibold">{t.subject}</td>
                       <td className="px-4 py-3 text-xs text-dashMuted">{t.tenant_name}</td>
                       <td className="px-4 py-3"><StatusChip status={t.status} /></td>
@@ -322,7 +322,7 @@ function AdminBody() {
             <button
               type="button"
               onClick={() => setNewUserOpen((v) => !v)}
-              className="flex items-center gap-1.5 rounded-lg bg-dashAccent px-4 py-2.5 text-xs font-bold text-white"
+              className="flex items-center gap-1.5 rounded-lg bg-rose px-4 py-2.5 text-xs font-bold text-dashBg"
             >
               <Plus className="size-4" aria-hidden /> ساخت کاربر جدید
             </button>
@@ -330,12 +330,12 @@ function AdminBody() {
 
           {newUserOpen ? (
             <form onSubmit={createNewUser} className="grid gap-3 rounded-xl border border-dashLine bg-dashSurface p-4 sm:grid-cols-2">
-              <input value={newUser.slug} onChange={(e) => setNewUser({ ...newUser, slug: e.target.value })} required placeholder="نامک حساب (slug)" className="rounded-lg border border-dashLine bg-dashBg px-3 py-2.5 text-xs" />
-              <input value={newUser.display_name} onChange={(e) => setNewUser({ ...newUser, display_name: e.target.value })} required placeholder="نام نمایشی حساب" className="rounded-lg border border-dashLine bg-dashBg px-3 py-2.5 text-xs" />
-              <input value={newUser.owner_email} onChange={(e) => setNewUser({ ...newUser, owner_email: e.target.value })} required type="email" placeholder="ایمیل مالک" className="rounded-lg border border-dashLine bg-dashBg px-3 py-2.5 text-xs" />
-              <input value={newUser.owner_password} onChange={(e) => setNewUser({ ...newUser, owner_password: e.target.value })} required type="password" minLength={8} placeholder="رمز عبور مالک (حداقل ۸ نویسه)" className="rounded-lg border border-dashLine bg-dashBg px-3 py-2.5 text-xs" />
-              <input value={newUser.owner_display_name} onChange={(e) => setNewUser({ ...newUser, owner_display_name: e.target.value })} required placeholder="نام کامل مالک" className="rounded-lg border border-dashLine bg-dashBg px-3 py-2.5 text-xs sm:col-span-2" />
-              <button type="submit" disabled={busy} className="rounded-lg bg-dashAccent px-4 py-2.5 text-xs font-bold text-white disabled:opacity-60 sm:col-span-2 sm:w-fit">
+              <input value={newUser.slug} onChange={(e) => setNewUser({ ...newUser, slug: e.target.value })} required placeholder="نامک حساب (slug)" className="rounded-lg border border-dashLine bg-dashSurface2 text-dashInk px-3 py-2.5 text-xs" />
+              <input value={newUser.display_name} onChange={(e) => setNewUser({ ...newUser, display_name: e.target.value })} required placeholder="نام نمایشی حساب" className="rounded-lg border border-dashLine bg-dashSurface2 text-dashInk px-3 py-2.5 text-xs" />
+              <input value={newUser.owner_email} onChange={(e) => setNewUser({ ...newUser, owner_email: e.target.value })} required type="email" placeholder="ایمیل مالک" className="rounded-lg border border-dashLine bg-dashSurface2 text-dashInk px-3 py-2.5 text-xs" />
+              <input value={newUser.owner_password} onChange={(e) => setNewUser({ ...newUser, owner_password: e.target.value })} required type="password" minLength={8} placeholder="رمز عبور مالک (حداقل ۸ نویسه)" className="rounded-lg border border-dashLine bg-dashSurface2 text-dashInk px-3 py-2.5 text-xs" />
+              <input value={newUser.owner_display_name} onChange={(e) => setNewUser({ ...newUser, owner_display_name: e.target.value })} required placeholder="نام کامل مالک" className="rounded-lg border border-dashLine bg-dashSurface2 text-dashInk px-3 py-2.5 text-xs sm:col-span-2" />
+              <button type="submit" disabled={busy} className="rounded-lg bg-rose px-4 py-2.5 text-xs font-bold text-dashBg disabled:opacity-60 sm:col-span-2 sm:w-fit">
                 ثبت کاربر جدید
               </button>
             </form>
@@ -359,11 +359,11 @@ function AdminBody() {
           ) : (
             <DataTable columns={["حساب کاربری", "نامک", "وضعیت", "مجوزها", "سهمیهٔ ماهانه", ""]}>
               {tenants.map((t) => (
-                <tr key={t.id} className="transition hover:bg-dashSurface2/60">
+                <tr key={t.id} className="transition hover:bg-dashSurface2">
                   <td className="px-4 py-3 font-semibold">{t.display_name}</td>
                   <td className="px-4 py-3 text-xs text-dashMuted">{t.slug}</td>
                   <td className="px-4 py-3">
-                    <span className={`inline-block rounded-full px-2.5 py-1 text-[11px] font-semibold ${t.status === "ACTIVE" ? "bg-dashOk/10 text-dashOk" : "bg-dashWarn/10 text-dashWarn"}`}>
+                    <span className={`inline-block rounded-full px-2.5 py-1 text-[11px] font-semibold ${t.status === "ACTIVE" ? "bg-mint/10 text-mint" : "bg-lemon/10 text-lemon"}`}>
                       {t.status === "ACTIVE" ? "فعال" : t.status}
                     </span>
                   </td>
@@ -373,7 +373,7 @@ function AdminBody() {
                         <span
                           key={g.key}
                           className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                            t.grants[g.key] ? "bg-dashOk/10 text-dashOk" : "bg-dashSurface2 text-dashMuted line-through"
+                            t.grants[g.key] ? "bg-mint/10 text-mint" : "bg-dashSurface2 text-dashMuted line-through"
                           }`}
                           title={g.hint}
                         >
@@ -387,7 +387,7 @@ function AdminBody() {
                     <button
                       type="button"
                       onClick={() => openEdit(t)}
-                      className="rounded-lg bg-dashSurface2 px-3 py-1.5 text-[11px] font-semibold text-dashInk hover:bg-dashAccent/15"
+                      className="rounded-lg bg-dashSurface2 px-3 py-1.5 text-[11px] font-semibold text-dashInk hover:bg-dashSurfaceHover"
                     >
                       ویرایش
                     </button>
@@ -411,12 +411,12 @@ function AdminBody() {
           ) : (
             <DataTable columns={["موضوع", "حساب کاربری", "وضعیت", "آخرین تغییر", ""]}>
               {tickets.map((t) => (
-                <tr key={t.id} className="cursor-pointer transition hover:bg-dashSurface2/60" onClick={() => openTicket(t.id)}>
+                <tr key={t.id} className="cursor-pointer transition hover:bg-dashSurface2" onClick={() => openTicket(t.id)}>
                   <td className="px-4 py-3 font-semibold">{t.subject}</td>
                   <td className="px-4 py-3 text-xs text-dashMuted">{t.tenant_name}</td>
                   <td className="px-4 py-3"><StatusChip status={t.status} /></td>
                   <td className="px-4 py-3 text-xs text-dashMuted">{new Date(t.updated_at).toLocaleDateString("fa-IR")}</td>
-                  <td className="px-4 py-3 text-xs font-semibold text-dashAccentStrong">مشاهده ←</td>
+                  <td className="px-4 py-3 text-xs font-semibold text-rose">مشاهده ←</td>
                 </tr>
               ))}
             </DataTable>
@@ -433,10 +433,10 @@ function AdminBody() {
                   <div
                     key={m.id}
                     className={`max-w-[85%] rounded-xl px-4 py-3 text-sm leading-6 ${
-                      m.author_role === "OPERATOR" ? "ms-auto bg-dashAccent/12" : "bg-dashSurface2"
+                      m.author_role === "OPERATOR" ? "ms-auto bg-lavender/15" : "bg-dashSurface2"
                     }`}
                   >
-                    <p className={`mb-1 text-[10px] font-bold ${m.author_role === "OPERATOR" ? "text-dashAccentStrong" : "text-dashInfo"}`}>
+                    <p className={`mb-1 text-[10px] font-bold ${m.author_role === "OPERATOR" ? "text-rose" : "text-dashInfo"}`}>
                       {m.author_role === "OPERATOR" ? "اپراتور" : "کاربر"} — {m.author_label}
                     </p>
                     <p className="whitespace-pre-wrap">{m.body_text}</p>
@@ -449,14 +449,14 @@ function AdminBody() {
                   onChange={(e) => setTicketReply(e.target.value)}
                   placeholder="پاسخ اپراتور…"
                   rows={2}
-                  className="min-w-0 flex-1 rounded-lg border border-dashLine bg-dashBg px-3.5 py-2.5 text-sm outline-none focus:border-dashAccent"
+                  className="min-w-0 flex-1 rounded-lg border border-dashLine bg-dashSurface2 text-dashInk px-3.5 py-2.5 text-sm outline-none focus:border-lavender"
                 />
                 <div className="flex gap-2 sm:flex-col">
                   <button
                     type="button"
                     onClick={() => void replyToTicket(false)}
                     disabled={busy || !ticketReply.trim()}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-dashAccent px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-rose px-4 py-2.5 text-xs font-bold text-dashBg disabled:opacity-50"
                   >
                     <Send className="size-4" aria-hidden /> ارسال پاسخ
                   </button>
@@ -487,7 +487,7 @@ function AdminBody() {
           ) : (
             <DataTable columns={["رویداد", "نوع هدف", "نقش کنشگر", "زمان"]}>
               {audit.map((a) => (
-                <tr key={a.id} className="transition hover:bg-dashSurface2/60">
+                <tr key={a.id} className="transition hover:bg-dashSurface2">
                   <td className="px-4 py-3 font-semibold">{a.action_code}</td>
                   <td className="px-4 py-3 text-xs text-dashMuted">{a.target_type}</td>
                   <td className="px-4 py-3 text-xs text-dashMuted">{a.actor_role}</td>
@@ -547,7 +547,7 @@ function AdminBody() {
                 onChange={(e) => setGrantReason(e.target.value)}
                 rows={2}
                 placeholder="مثلاً: درخواست کاربر در تیکت #۱۲۳"
-                className="w-full rounded-lg border border-dashLine bg-dashBg px-3 py-2.5 text-xs outline-none focus:border-dashAccent"
+                className="w-full rounded-lg border border-dashLine bg-dashSurface2 text-dashInk px-3 py-2.5 text-xs outline-none focus:border-lavender"
               />
             </label>
 
@@ -555,7 +555,7 @@ function AdminBody() {
               type="button"
               onClick={() => void saveGrants()}
               disabled={busy || !grantReason.trim()}
-              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-dashAccent px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-rose px-4 py-2.5 text-xs font-bold text-dashBg disabled:opacity-50"
             >
               <Check className="size-4" aria-hidden /> ذخیرهٔ مجوزها
             </button>
@@ -566,18 +566,18 @@ function AdminBody() {
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <label className="block">
                   <span className="mb-1 block text-[10px] text-dashMuted">سقف روزانه</span>
-                  <input value={quotaDaily} onChange={(e) => setQuotaDaily(e.target.value)} inputMode="numeric" placeholder="ریال" className="w-full rounded-lg border border-dashLine bg-dashBg px-3 py-2 text-xs outline-none focus:border-dashAccent" />
+                  <input value={quotaDaily} onChange={(e) => setQuotaDaily(e.target.value)} inputMode="numeric" placeholder="ریال" className="w-full rounded-lg border border-dashLine bg-dashSurface2 text-dashInk px-3 py-2 text-xs outline-none focus:border-lavender" />
                 </label>
                 <label className="block">
                   <span className="mb-1 block text-[10px] text-dashMuted">سقف ماهانه</span>
-                  <input value={quotaMonthly} onChange={(e) => setQuotaMonthly(e.target.value)} inputMode="numeric" placeholder="ریال" className="w-full rounded-lg border border-dashLine bg-dashBg px-3 py-2 text-xs outline-none focus:border-dashAccent" />
+                  <input value={quotaMonthly} onChange={(e) => setQuotaMonthly(e.target.value)} inputMode="numeric" placeholder="ریال" className="w-full rounded-lg border border-dashLine bg-dashSurface2 text-dashInk px-3 py-2 text-xs outline-none focus:border-lavender" />
                 </label>
               </div>
               <button
                 type="button"
                 onClick={() => void saveQuotas()}
                 disabled={busy}
-                className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashAccent px-4 py-2.5 text-xs font-bold text-dashAccentStrong disabled:opacity-50"
+                className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose/40 px-4 py-2.5 text-xs font-bold text-rose disabled:opacity-50"
               >
                 ذخیرهٔ سهمیه‌ها
               </button>

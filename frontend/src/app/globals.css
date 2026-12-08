@@ -5,6 +5,8 @@
 /* ============================================================
    RelayForge — Editorial Persian identity
    Local Vazirmatn (self-hosted woff2, zero external CDN)
+   P2-NEXT-004: dashboard switches to the dark pastel theme
+   (matching source-cast.ir/dashboard reference).
    ============================================================ */
 @font-face {
   font-family: "Vazirmatn";
@@ -22,27 +24,26 @@
 }
 
 :root {
-  color-scheme: light;
-  /* پالت داشبورد — الهام‌گرفته از مرجع بصری کاربر */
-  --dash-bg: #f8f9fc;
-  --dash-surface: #ffffff;
-  --dash-surface-2: #f1f2f7;
-  --dash-ink: #232130;
-  --dash-muted: #6b6580;
-  --dash-line: #e6e6ef;
-  --dash-dark: #1a1726;
-  --dash-dark-2: #242036;
-  --dash-on-dark: #f0ebff;
-  --dash-on-dark-muted: #9b94b0;
-  --dash-accent: #ff6b6b;
-  --dash-accent-strong: #ff5252;
-  --dash-accent-soft: #ffecec;
-  --dash-ok: #10b981;
-  --dash-ok-soft: #d1fae5;
-  --dash-warn: #f59e0b;
-  --dash-warn-soft: #fff3d6;
-  --dash-info: #2f5d8f;
-  --dash-info-soft: #e3ecf7;
+  color-scheme: dark;
+  /* پالت تاریک پاستلی — P2-NEXT-004 (مرجع source-cast.ir/dashboard) */
+  --dash-bg: #0f0d14;
+  --dash-bg-soft: #14121c;
+  --dash-surface: #1a1726;
+  --dash-surface-2: #211e30;
+  --dash-surface-hover: #2a2640;
+  --dash-ink: #f0ebff;
+  --dash-muted: #9b94b0;
+  --dash-line: rgba(240, 235, 255, 0.07);
+  --dash-line-strong: rgba(240, 235, 255, 0.12);
+  --lavender: #c4b5fd;
+  --violet: #a78bfa;
+  --mint: #6ee7b7;
+  --lemon: #fde68a;
+  --gold: #c9a56a;
+  --pink-pastel: #f9a8d4;
+  --rose: #fda4af;
+  --peach: #fdba74;
+  --sky: #7dd3fc;
 }
 
 html {
@@ -56,7 +57,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* اُورلاین خطی هیرو — هویت نشریه‌ای */
+/* اُورلاین خطی هیرو — هویت نشریه‌ای (صفحات عمومی روشن) */
 .hero-rule::after {
   content: "";
   display: block;
@@ -65,10 +66,38 @@ body {
   inline-size: clamp(120px, 40cqw, 240px);
 }
 
-/* ---- پوستهٔ داشبورد (P2-NEXT-002) ---- */
+/* ---- پوستهٔ داشبورد (P2-NEXT-004: تم تاریک پاستلی) ---- */
 .dash-body {
-  background: var(--dash-bg);
+  background:
+    radial-gradient(ellipse 90% 60% at 85% -10%, rgba(196, 181, 253, 0.06), transparent 60%),
+    radial-gradient(ellipse 70% 50% at 0% 110%, rgba(249, 168, 212, 0.05), transparent 55%),
+    var(--dash-bg);
   color: var(--dash-ink);
+}
+
+/* سایدبار با هالهٔ پاستلی مطابق مرجع */
+.dash-sidebar {
+  background:
+    radial-gradient(ellipse 80% 50% at 100% 0%, rgba(196, 181, 253, 0.08), transparent 55%),
+    radial-gradient(ellipse 60% 40% at 0% 100%, rgba(249, 168, 212, 0.06), transparent 50%),
+    var(--dash-surface);
+}
+@media (max-width: 1023px) {
+  .dash-sidebar {
+    width: 280px;
+    transform: translateX(100%);
+    transition: transform 0.28s ease;
+  }
+  .dash-sidebar[data-open="true"] {
+    transform: translateX(0);
+    box-shadow: -24px 0 60px rgba(5, 3, 12, 0.6);
+  }
+}
+
+/* آیتم فعال سایدبار: خط اکسنت + گرادیانت پاستلی (مطابق مرجع) */
+.dash-item-active {
+  background: linear-gradient(90deg, rgba(196, 181, 253, 0.18), rgba(249, 168, 212, 0.08));
+  box-shadow: inset 3px 0 0 0 #c4b5fd;
 }
 
 /* اسکرول‌بار باریک سایدبار تیره */
@@ -110,25 +139,43 @@ body {
   }
 }
 
-/* سایدبار ثابت دسکتاپ؛ کشویی روی موبایل */
-.dash-sidebar {
-  background: var(--dash-dark);
-}
-@media (max-width: 1023px) {
-  .dash-sidebar {
-    transform: translateX(100%);
-    transition: transform 0.28s ease;
-  }
-  .dash-sidebar[data-open="true"] {
-    transform: translateX(0);
-    box-shadow: -24px 0 60px rgba(10, 8, 20, 0.45);
-  }
-}
-
 /* پیام خوش‌آمد با اعداد درشت — مطابق کارت KPI مرجع */
 .kpi-value {
   font-weight: 700;
   letter-spacing: -0.01em;
+}
+
+/* کارت KPI: گرادیانت مورب ۱۴۵ درجهٔ پاستلی + حاشیهٔ شفاف ۲۵٪ (مرجع) */
+.dash-kpi {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  padding: 1rem;
+}
+.dash-kpi-lemon {
+  background: linear-gradient(145deg, rgba(253, 230, 138, 0.16), rgba(253, 230, 138, 0.05));
+  border: 1px solid rgba(253, 230, 138, 0.25);
+}
+.dash-kpi-mint {
+  background: linear-gradient(145deg, rgba(110, 231, 183, 0.16), rgba(110, 231, 183, 0.05));
+  border: 1px solid rgba(110, 231, 183, 0.25);
+}
+.dash-kpi-gold {
+  background: linear-gradient(145deg, rgba(201, 165, 106, 0.18), rgba(201, 165, 106, 0.05));
+  border: 1px solid rgba(201, 165, 106, 0.25);
+}
+.dash-kpi-violet {
+  background: linear-gradient(145deg, rgba(167, 139, 250, 0.18), rgba(167, 139, 250, 0.05));
+  border: 1px solid rgba(167, 139, 250, 0.25);
+}
+
+/* بنر اعلان کشیدهٔ بالای داشبورد (rounded-2xl) */
+.dash-banner {
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 70% 120% at 100% 0%, rgba(196, 181, 253, 0.12), transparent 60%),
+    var(--dash-surface);
+  border: 1px solid var(--dash-line);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -143,7 +190,7 @@ body {
   }
 }
 
-/* لینک با زیرخط حاشیه‌ای */
+/* لینک با زیرخط حاشیه‌ای (صفحات عمومی روشن) */
 .link-quiet {
   color: #0b6b5e;
 }
