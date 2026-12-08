@@ -219,7 +219,7 @@ export function AiStudioView({ wsId }: { wsId: string }) {
             انتخاب بین سرویس‌های هوش مصنوعی (کلید OpenAI یا Gemini) برای بازنویسی و خلاصه‌سازی.
           </p>
           <p className="mt-3 rounded-lg bg-dashSurface2 px-3 py-2 text-[11px] text-dashMuted">
-            گاوصندوق امن فضای کاری: {" "}
+            گاوصندوق امن فضای کاری:{" "}
             {secretCount === null ? "در حال بررسی…" : `${secretCount} اعتبارنامهٔ ذخیره‌شده`}
           </p>
         </div>
