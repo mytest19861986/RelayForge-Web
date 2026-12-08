@@ -9,7 +9,7 @@
  */
 
 import { Suspense, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   LayoutDashboard,
   Users,
@@ -68,7 +68,17 @@ function microsToRial(micros: number | null): string {
 
 function AdminBody() {
   const router = useRouter();
-  const [section, setSection] = useState<Section>("overview");
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const initialSection: Section =
+    tabParam === "users" || tabParam === "tickets" || tabParam === "audit" ? tabParam : "overview";
+  const [section, setSection] = useState<Section>(initialSection);
+
+  useEffect(() => {
+    const t = searchParams.get("tab");
+    if (t === "users" || t === "tickets" || t === "audit") setSection(t);
+    else setSection("overview");
+  }, [searchParams]);
   const [tenants, setTenants] = useState<OperatorTenant[]>([]);
   const [query, setQuery] = useState("");
   const [tickets, setTickets] = useState<OperatorTicket[]>([]);
