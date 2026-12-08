@@ -325,12 +325,24 @@ export function createDestination(wsId: string, input: DestinationInput): Promis
   });
 }
 
-/** PATCH /workspaces/{ws}/destinations/{id} — ویرایش/حذف نرم (is_archived) */
+/** PATCH /workspaces/{ws}/destinations/{id} — ویرایش/حذف نرم (is_archived) + سیاست انتشار (P2-NEXT-005) */
+export interface QuietHours {
+  enabled: boolean;
+  start: string;
+  end: string;
+}
+
 export interface DestinationPatch {
   display_name?: string;
   backlog_mode?: "NEW_ONLY" | "INCLUDE_BACKLOG";
   is_enabled?: boolean;
   is_archived?: boolean;
+  /** P2-NEXT-005: فاصلهٔ انتشار این مقصد به دقیقه (۰ = بلافاصله) */
+  publish_interval_minutes?: number;
+  /** P2-NEXT-005: ساعات سکوت — نگه‌داشتن پیام‌ها در صف در ساعات شب */
+  quiet_hours?: QuietHours;
+  /** P2-NEXT-005: سقف ارسال روزانهٔ این مقصد (۰ = بدون سقف) */
+  daily_send_cap?: number;
 }
 
 export function updateDestination(wsId: string, destId: string, patch: DestinationPatch): Promise<unknown> {
@@ -338,6 +350,56 @@ export function updateDestination(wsId: string, destId: string, patch: Destinati
     method: "PATCH",
     body: JSON.stringify(patch),
   });
+}
+
+/* --- عملیات عملیاتی هر مقصد — P2-NEXT-005 --- */
+
+/** GET /workspaces/{ws}/destinations/queue-counts — شمارندهٔ زندهٔ صف هر مقصد */
+export interface DestinationQueueCount {
+  destination_id: string;
+  queued: number;
+}
+
+export function destinationQueueCounts(wsId: string): Promise<{ items: DestinationQueueCount[] }> {
+  return request<{ items: DestinationQueueCount[] }>(`/workspaces/${wsId}/destinations/queue-counts`);
+}
+
+/** POST .../purge-queue — لغو همهٔ پیام‌های در انتظار این مقصد */
+export function purgeDestinationQueue(
+  wsId: string,
+  destId: string,
+): Promise<{ identifier: string; cancelled_count: number }> {
+  return request<{ identifier: string; cancelled_count: number }>(
+    `/workspaces/${wsId}/destinations/${destId}/purge-queue`,
+    { method: "POST" },
+  );
+}
+
+/** POST .../test-connection — تست سلامت توکن و اتصال مقصد */
+export function testDestinationConnection(
+  wsId: string,
+  destId: string,
+): Promise<{ identifier: string; status: string; publish_verified: boolean }> {
+  return request<{ identifier: string; status: string; publish_verified: boolean }>(
+    `/workspaces/${wsId}/destinations/${destId}/test-connection`,
+    { method: "POST" },
+  );
+}
+
+/** POST .../test-publish — ارسال پیام آزمایشی (با کلید ایدمپوتنت یکتا برای هر کلیک) */
+export function testDestinationPublish(
+  wsId: string,
+  destId: string,
+  text: string,
+): Promise<{ identifier: string; remote_message_id: string; publish_verified: boolean }> {
+  return request<{ identifier: string; remote_message_id: string; publish_verified: boolean }>(
+    `/workspaces/${wsId}/destinations/${destId}/test-publish`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ text, explicit_user_confirmation: true }),
+    },
+  );
 }
 
 /* --- گاوصندوق امن (secrets) — P2-NEXT-003 --- */
@@ -433,7 +495,13 @@ export function updateRoute(wsId: string, routeId: string, patch: RoutePatch): P
 export interface AutomatedRun {
   created_at: string;
   run: Record<string, unknown>;
-  delivery_tasks: { id: string; status: string; remote_message_id: string | null }[];
+  delivery_tasks: {
+    id: string;
+    status: string;
+    remote_message_id: string | null;
+    /** P2-NEXT-005: برای فیلتر لاگ بر اساس مقصد */
+    destination_id: string | null;
+  }[];
 }
 
 export function automatedRuns(wsId: string): Promise<{ items: AutomatedRun[] }> {
