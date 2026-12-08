@@ -119,3 +119,384 @@ export function register(input: RegisterInput): Promise<unknown> {
 export function logout(): Promise<void> {
   return request<void>("/auth/logout", { method: "POST" });
 }
+
+/* ---------- P2-NEXT-002: dashboard contracts ---------- */
+
+export interface CursorPage<T> {
+  items: T[];
+  page_info: { limit: number; has_more: boolean; next_cursor: string | null };
+}
+
+export interface Workspace {
+  id: string;
+  slug: string;
+  display_name: string;
+  emergency_stop: boolean;
+}
+
+export function listWorkspaces(limit = 50): Promise<CursorPage<Workspace>> {
+  return request<CursorPage<Workspace>>(`/workspaces?limit=${limit}`);
+}
+
+/** GET /workspaces/{wsId}/dashboard — کارت‌های KPI */
+export interface WorkspaceDashboard {
+  sources: number;
+  destinations: number;
+  routes: number;
+  unread: number;
+  active_media_jobs: number;
+  emergency_stop: boolean;
+  engine_status: string;
+  disk_used_percent: number;
+  disk_free_bytes: number;
+  recent_notifications: {
+    id: string;
+    title_fa: string;
+    body_fa: string;
+    severity: string;
+    is_read: boolean;
+    occurrence_count: number;
+  }[];
+  drafts: { approval_state: string; total: number }[];
+  deliveries: { status: string; total: number }[];
+}
+
+export function workspaceDashboard(wsId: string): Promise<WorkspaceDashboard> {
+  return request<WorkspaceDashboard>(`/workspaces/${wsId}/dashboard`);
+}
+
+/* --- مبدا (sources) --- */
+
+export type SourceKind =
+  | "TELEGRAM_BOT_CHANNEL"
+  | "TELEGRAM_DESKTOP_EXPORT"
+  | "BALE_BOT_CHANNEL"
+  | "MANUAL_STUDIO"
+  | "RSS_FEED"
+  | "WEBHOOK_INBOUND";
+
+export interface Source {
+  id: string;
+  source_kind: SourceKind;
+  canonical_channel_id: string;
+  display_title: string;
+  is_active: boolean;
+  republish_rights_attested: boolean;
+  last_health_status: string | null;
+  last_checked_at: string | null;
+  webhook_platform: string | null;
+}
+
+export interface SourceInput {
+  source_kind: SourceKind;
+  canonical_channel_id: string;
+  display_title: string;
+  secret_id?: string | null;
+  webhook_platform?: "telegram" | "bale" | null;
+  republish_rights_attested?: boolean;
+}
+
+export function listSources(wsId: string): Promise<CursorPage<Source>> {
+  return request<CursorPage<Source>>(`/workspaces/${wsId}/sources`);
+}
+
+export function createSource(wsId: string, input: SourceInput): Promise<unknown> {
+  return request<unknown>(`/workspaces/${wsId}/sources`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/* --- مقصد (destinations) --- */
+
+export type Platform = "TELEGRAM" | "BALE" | "EITAA" | "RUBIKA_EXPERIMENTAL" | "SOROUSH_EXPERIMENTAL";
+
+export interface Destination {
+  id: string;
+  platform: Platform;
+  maturity_tier: string;
+  canonical_chat_id: string;
+  display_name: string;
+  secret_id: string;
+  backlog_mode: "NEW_ONLY" | "INCLUDE_BACKLOG";
+  is_enabled: boolean;
+  is_archived: boolean;
+  publish_verified_at: string | null;
+  capabilities_json: Record<string, unknown> | null;
+  brand_identity_id: string | null;
+}
+
+export interface DestinationInput {
+  platform: Platform;
+  display_name: string;
+  canonical_chat_id: string;
+  secret_id: string;
+  backlog_mode?: "NEW_ONLY" | "INCLUDE_BACKLOG";
+}
+
+export function listDestinations(wsId: string): Promise<CursorPage<Destination>> {
+  return request<CursorPage<Destination>>(`/workspaces/${wsId}/destinations`);
+}
+
+export function createDestination(wsId: string, input: DestinationInput): Promise<unknown> {
+  return request<unknown>(`/workspaces/${wsId}/destinations`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/* --- مسیرها (routes) --- */
+
+export interface Route {
+  id: string;
+  slug: string;
+  display_name: string;
+  route_mode: "COPY" | "RULES" | "AI" | "HYBRID";
+  automation_level: string;
+  is_enabled: boolean;
+  active_policy_revision: number;
+  daily_post_cap: number;
+}
+
+export interface RouteInput {
+  slug: string;
+  display_name: string;
+  route_mode?: "COPY" | "RULES" | "AI" | "HYBRID";
+  automation_level?: string;
+  source_ids: string[];
+  destination_ids: string[];
+  filter_ast?: Record<string, unknown>;
+  transform_rules?: Record<string, unknown>;
+  fallback_policy?: string;
+  daily_post_cap?: number;
+}
+
+export function listRoutes(wsId: string): Promise<CursorPage<Route>> {
+  return request<CursorPage<Route>>(`/workspaces/${wsId}/routes`);
+}
+
+export function createRoute(wsId: string, input: RouteInput): Promise<unknown> {
+  return request<unknown>(`/workspaces/${wsId}/routes`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/* --- تیکت‌های پشتیبانی (کاربر) --- */
+
+export type TicketStatus = "OPEN" | "IN_PROGRESS" | "WAITING_CUSTOMER" | "CLOSED";
+
+export interface Ticket {
+  id: string;
+  subject: string;
+  status: TicketStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TicketMessage {
+  id: string;
+  author_role: "USER" | "OPERATOR";
+  author_label: string;
+  body_text: string;
+  created_at: string;
+}
+
+export function listTickets(wsId: string): Promise<{ items: Ticket[] }> {
+  return request<{ items: Ticket[] }>(`/workspaces/${wsId}/tickets`);
+}
+
+export function getTicket(wsId: string, ticketId: string): Promise<Ticket & { messages: TicketMessage[] }> {
+  return request<Ticket & { messages: TicketMessage[] }>(`/workspaces/${wsId}/tickets/${ticketId}`);
+}
+
+export function createTicket(wsId: string, subject: string, message: string): Promise<unknown> {
+  return request<unknown>(`/workspaces/${wsId}/tickets`, {
+    method: "POST",
+    body: JSON.stringify({ subject, message }),
+  });
+}
+
+export function replyTicket(wsId: string, ticketId: string, message: string): Promise<unknown> {
+  return request<unknown>(`/workspaces/${wsId}/tickets/${ticketId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ message }),
+  });
+}
+
+/* --- فروشگاه/سفارش‌ها (کاربر) --- */
+
+export interface ShopOrder {
+  id: string;
+  customer_name: string;
+  customer_contact: string;
+  status: string;
+  total_amount_rial: number;
+  receipt_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function listOrders(wsId: string): Promise<{ items: ShopOrder[] }> {
+  return request<{ items: ShopOrder[] }>(`/workspaces/${wsId}/shop/orders`);
+}
+
+/* --- اعلان‌ها (کاربر) --- */
+
+export interface Notification {
+  id: string;
+  severity: string;
+  title_fa: string;
+  body_fa: string;
+  is_read: boolean;
+  occurrence_count: number;
+  last_seen_at: string;
+}
+
+export function listNotifications(wsId: string, limit = 50): Promise<{ items: Notification[]; next_cursor: string | null }> {
+  return request<{ items: Notification[]; next_cursor: string | null }>(
+    `/workspaces/${wsId}/notifications?limit=${limit}`,
+  );
+}
+
+export function markNotificationRead(wsId: string, notificationId: string): Promise<unknown> {
+  return request<unknown>(`/workspaces/${wsId}/notifications/${notificationId}/read`, {
+    method: "POST",
+  });
+}
+
+/* ---------- اپراتور / سوپرادمین ---------- */
+
+export function operatorLogin(token: string): Promise<unknown> {
+  return request<unknown>("/operator/login", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+}
+
+export function operatorLogout(): Promise<unknown> {
+  return request<unknown>("/operator/logout", { method: "POST" });
+}
+
+export interface OperatorTenant {
+  id: string;
+  slug: string;
+  display_name: string;
+  status: string;
+  created_at: string;
+  daily_max_cost_micros: number | null;
+  monthly_max_cost_micros: number | null;
+  grants: {
+    allow_source: boolean;
+    allow_destination: boolean;
+    allow_orders: boolean;
+    allow_notification: boolean;
+  };
+}
+
+export function operatorTenants(q = "", limit = 50): Promise<CursorPage<OperatorTenant>> {
+  return request<CursorPage<OperatorTenant>>(`/operator/tenants?q=${encodeURIComponent(q)}&limit=${limit}`);
+}
+
+export interface ProvisionInput {
+  slug: string;
+  display_name: string;
+  owner_email: string;
+  owner_password: string;
+  owner_display_name: string;
+}
+
+export function operatorProvision(input: ProvisionInput): Promise<unknown> {
+  return request<unknown>("/operator/tenants", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export interface GrantsInput {
+  allow_source: boolean;
+  allow_destination: boolean;
+  allow_orders: boolean;
+  allow_notification: boolean;
+}
+
+export function operatorUpdateGrants(tenantId: string, grants: GrantsInput): Promise<unknown> {
+  return request<unknown>(`/operator/tenants/${tenantId}/grants`, {
+    method: "PUT",
+    body: JSON.stringify(grants),
+  });
+}
+
+export function operatorUpdatePlanQuotas(
+  tenantId: string,
+  daily: number,
+  monthly: number,
+): Promise<unknown> {
+  return request<unknown>(`/operator/tenants/${tenantId}/plan-quotas`, {
+    method: "PUT",
+    body: JSON.stringify({
+      daily_max_cost_micros: daily,
+      monthly_max_cost_micros: monthly,
+    }),
+  });
+}
+
+/* --- تیکت‌های اپراتور --- */
+
+export interface OperatorTicket {
+  id: string;
+  tenant_id: string;
+  workspace_id: string;
+  subject: string;
+  status: TicketStatus;
+  created_at: string;
+  updated_at: string;
+  tenant_slug: string;
+  tenant_name: string;
+  messages?: TicketMessage[];
+}
+
+export function operatorListTickets(status = ""): Promise<{ items: OperatorTicket[] }> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  return request<{ items: OperatorTicket[] }>(`/operator/tickets${qs}`);
+}
+
+export function operatorGetTicket(ticketId: string): Promise<OperatorTicket> {
+  return request<OperatorTicket>(`/operator/tickets/${ticketId}`);
+}
+
+export function operatorReplyTicket(
+  ticketId: string,
+  message: string,
+  status?: TicketStatus,
+): Promise<unknown> {
+  return request<unknown>(`/operator/tickets/${ticketId}/reply`, {
+    method: "POST",
+    body: JSON.stringify({ message, status }),
+  });
+}
+
+export function operatorSetTicketStatus(ticketId: string, status: TicketStatus): Promise<unknown> {
+  return request<unknown>(`/operator/tickets/${ticketId}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+}
+
+/* --- دفتر ممیزی (Audit Log) --- */
+
+export interface AuditEvent {
+  id: string;
+  action_code: string;
+  target_type: string;
+  target_id: string;
+  actor_role: string;
+  created_at: string;
+  details_safe_json: Record<string, unknown> | null;
+}
+
+export function listAuditEvents(wsId: string, limit = 50): Promise<{ items: AuditEvent[]; next_cursor: string | null }> {
+  return request<{ items: AuditEvent[]; next_cursor: string | null }>(
+    `/workspaces/${wsId}/audit-events?limit=${limit}`,
+  );
+}
