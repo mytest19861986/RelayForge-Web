@@ -10,7 +10,8 @@
 <body>
 <header id="topbar" hidden>
   <div class="topbar-right">
-    <button id="menu" class="icon-btn mobile" type="button" aria-label="منو" aria-expanded="false">منو</button>
+    <a class="btn-ghost" href="#results">پرش به محتوای اصلی</a>
+    <button id="menu" class="icon-btn mobile" type="button" aria-label="منو" aria-expanded="false" aria-controls="sidebar">منو</button>
     <a class="brand" href="/app/dashboard">
       <span class="mark" aria-hidden="true">R</span>
       <span class="brand-text"><strong>استودیو رله‌فورج</strong><small>RelayForge Studio</small></span>
@@ -61,7 +62,31 @@
         </label>
         <button type="submit" class="btn-primary btn-block">ورود به استودیو</button>
       </form>
+      <form id="register" class="auth-form" hidden>
+        <label class="field">
+          <span>شناسه مستأجر (انگلیسی، مثل org-demo)</span>
+          <input name="slug" dir="ltr" required pattern="[a-z0-9][a-z0-9-]{1,62}" placeholder="org-demo">
+        </label>
+        <label class="field">
+          <span>نام سازمان / برند</span>
+          <input name="display_name" required placeholder="شرکت نمونه">
+        </label>
+        <label class="field">
+          <span>نام و نام خانوادگی مدیر</span>
+          <input name="owner_display_name" required placeholder="مدیر سیستم">
+        </label>
+        <label class="field">
+          <span>ایمیل</span>
+          <input name="owner_email" type="email" dir="ltr" required placeholder="user@company.ir">
+        </label>
+        <label class="field">
+          <span>گذرواژه (حداقل ۱۲ نویسه)</span>
+          <input name="owner_password" type="password" dir="ltr" required minlength="12" autocomplete="new-password" placeholder="••••••••••••">
+        </label>
+        <button type="submit" class="btn-primary btn-block">ثبت‌نام و ساخت فضای کاری دمو</button>
+      </form>
       <div class="auth-footer">
+        <button type="button" id="toggle-auth" class="btn-ghost">حساب ندارید؟ ثبت‌نام دمو</button>
         <a href="/operator">ورود به پنل سوپرادمین / اپراتور پلتفرم</a>
       </div>
     </div>
@@ -82,7 +107,7 @@
         </div>
         <div id="view-header-actions" class="toolbar"></div>
       </div>
-      <div id="results" tabindex="-1"></div>
+      <div id="results" tabindex="-1" role="region" aria-label="محتوای نمای فعال"></div>
       <div id="actions"></div>
     </section>
   </div>
@@ -92,7 +117,7 @@
 
 <aside id="notifications" class="notification-drawer" hidden aria-label="اعلان‌ها"></aside>
 
-<dialog id="confirmation" class="modal-dialog">
+<dialog id="confirmation" class="modal-dialog" aria-labelledby="confirmation-title" aria-describedby="confirmation-copy">
   <form method="dialog" class="modal-body">
     <h2 id="confirmation-title">تأیید عملیات</h2>
     <p id="confirmation-copy"></p>

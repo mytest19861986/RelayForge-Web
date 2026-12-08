@@ -507,6 +507,10 @@ def test_destination_source_probes_idempotent_publish_and_purge(db, tenant_pair,
     assert row["backlog_mode"] == "NEW_ONLY" and row["publish_verified_at"] is None
     assert row["capabilities_json"]["native_albums"] is True
     expect(authorized(a, "PATCH", target, {"is_enabled": True}), 409)
+    expect(authorized(a, "POST", target + "/test-connection"), 403)
+    expect(authorized(a, "PUT", prefix + "/security/consents", {
+        "provider_scope": "TELEGRAM_MESSENGER", "is_granted": True, "consent_version": "1.0",
+    }), 200)
     probe = expect(authorized(a, "POST", target + "/test-connection"), 200)
     assert not probe["publish_verified"]
     assert calls == ["resolve", "probe"]

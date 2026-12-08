@@ -59,3 +59,23 @@ def db():
                     connections.close_all()
         finally:
             admin.execute(drop)
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_login_throttle():
+    """Clear the process-global login throttle before every test.
+
+    login_throttled() buckets POST /auth/login, /auth/register and
+    /operator/login per REMOTE_ADDR in module memory for a 60s window.
+    Without this reset, unrelated tests sharing the Django test client
+    default address (127.0.0.1) accumulate hits across tests, so on
+    slower runners the 21st such request inside one window receives 429
+    (observed in full-suite runs at 91a5c81 and 39cb951: the operator
+    login of test_m9_tickets). Within-test rate-limit behaviour (e.g.
+    test_m1 monkeypatching LOGIN_LIMIT) is unaffected.
+    """
+    from relayforge.web import middleware
+
+    with middleware._login_lock:
+        middleware._login_buckets.clear()
+    yield

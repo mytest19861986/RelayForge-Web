@@ -180,6 +180,12 @@ def sources(request, wsId: UUID, limit: int = 50, cursor: UUID | None = None):
 @router.post("/workspaces/{wsId}/sources")
 def add_source(request, wsId: UUID, data: dto.SourceInput):
     require_permission(request, "manage_workspaces")
+    grant = first(
+        "SELECT allow_source FROM app.tenant_capability_grants WHERE tenant_id = %s",
+        (request.tenant["tenant_id"],),
+    )
+    if grant is not None and not grant["allow_source"]:
+        raise ProblemError(403)
     require_workspace(wsId)
     source_id = uuid4()
     webhook = data.source_kind == "WEBHOOK_INBOUND"
@@ -247,6 +253,18 @@ def test_source(request, wsId: UUID, sourceId: UUID):
     """, (info.get("canonical_channel_id"), info.get("display_title"), info["status"], sourceId))
     audit(request, "SOURCE_CONNECTION_TESTED", "SOURCE", sourceId, workspace=wsId)
     return ack(request, identifier=sourceId, **info)
+
+
+@router.patch("/workspaces/{wsId}/sources/{sourceId}")
+def patch_source(request, wsId: UUID, sourceId: UUID, data: dto.SourcePatch):
+    require_permission(request, "manage_workspaces")
+    scoped_source(wsId, sourceId, for_update=True)
+    rows("""
+        UPDATE app.sources SET display_title = COALESCE(%s, display_title),
+            is_active = COALESCE(%s, is_active) WHERE id = %s
+    """, (data.display_title, data.is_active, sourceId))
+    audit(request, "SOURCE_UPDATED", "SOURCE", sourceId, workspace=wsId)
+    return ack(request, identifier=sourceId)
 
 
 @router.post("/workspaces/{wsId}/sources/{sourceId}/exports/presign")

@@ -32,8 +32,8 @@ PERMISSIVE = {
     "MIT-CMU",
     "BSD-2-Clause",
     "BSD-3-Clause",
-    "BSD 2-Clause License",
-    "BSD 3-Clause License",
+    "BSD 2 Clause License",
+    "BSD 3 Clause License",
     "Apache-2.0",
     "PSF-2.0",
     "ISC",
@@ -62,7 +62,17 @@ def main():
         if name
     ]
     assert sum(path.stat().st_size for path in paths) < 15_000_000
-    assert sum(path.name.startswith("Dockerfile") for path in paths) == 2
+    # Zero-bloat images: exactly the two production Dockerfiles (app +
+    # media-worker, the only images referenced by deploy/docker-compose.prod.yml
+    # and built by scripts/gates/docker_production_smoke.sh) plus the offline
+    # verification-suite harness introduced by T-005 (deploy/Dockerfile.verify
+    # via deploy/docker-compose.verify.yml) which never ships to production.
+    dockerfiles = {path.name for path in paths if path.name.startswith("Dockerfile")}
+    assert dockerfiles == {
+        "Dockerfile.app",
+        "Dockerfile.media-worker",
+        "Dockerfile.verify",
+    }, dockerfiles
     for path in paths:
         assert not set(path.parts) & {"node_modules", ".venv", "tmp"}
         assert path.suffix != ".rfbak"

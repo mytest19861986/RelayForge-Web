@@ -19,6 +19,12 @@ import {
   setOptions,
   confirmAction,
   download,
+  formField,
+  fieldError,
+  emptyState,
+  loadingState,
+  errorNotice,
+  httpErrorMessage,
 } from "./components.js";
 
 const SUBTITLES = {
@@ -33,6 +39,8 @@ const SUBTITLES = {
   ai: "مدیریت ارائه‌دهندگان BYOK، رضایت‌نامه‌های خارجی، آزمون مدل و بودجه",
   drafts: "ویرایش پیش‌نویس، پیش‌نمایش تفکیک‌شده پیام‌رسان‌ها و انتشار با تأیید صریح",
   delivery: "پایش صف تحویل و میز کار اختصاصی تعیین تکلیف موارد UNCERTAIN",
+  support: "ثبت تیکت پشتیبانی، مشاهدهٔ گفت‌وگو، دریافت پاسخ و پیگیری وضعیت",
+  shop: "تعریف کالا، ثبت سفارش، پیش‌فاکتور، ثبت رسید آزمایشی و مدیریت وضعیت سفارش",
   operations: "دفتر ممیزی تغییرناپذیر، گزارش CSV/JSON، پاکسازی و پشتیبان رمزگذاری‌شده",
 };
 
@@ -53,11 +61,11 @@ function status(text) {
   }, 4500);
 }
 
-async function request(path, method = "GET", body) {
+async function request(path, method = "GET", body, opts) {
   const headers = {};
   if (method !== "GET") {
     if (!(body instanceof FormData)) headers["Content-Type"] = "application/json";
-    headers["Idempotency-Key"] = crypto.randomUUID();
+    headers["Idempotency-Key"] = opts?.idempotencyKey || crypto.randomUUID();
     if (csrf) headers["X-CSRFToken"] = csrf;
   }
   const response = await fetch("/api/v1" + path, {
@@ -68,7 +76,11 @@ async function request(path, method = "GET", body) {
   });
   const isJson = response.headers.get("content-type")?.includes("json");
   const value = isJson ? await response.json() : await response.text();
-  if (!response.ok) throw Error(value?.error?.message_fa || "درخواست انجام نشد.");
+  if (!response.ok) {
+    const error = Error(value?.error?.message_fa || httpErrorMessage(response.status));
+    error.status = response.status;
+    throw error;
+  }
   return value;
 }
 
@@ -233,6 +245,46 @@ async function renderSources(mount, stamp) {
   search.oninput = () => draw(search.value);
   draw();
 
+  const secretForm = el("form", null, "form-stack");
+  const secKindSel = el("select");
+  secKindSel.name = "secret_kind";
+  for (const [val, lbl] of [
+    ["TELEGRAM_BOT_TOKEN", "توکن ربات تلگرام"],
+    ["BALE_BOT_TOKEN", "توکن ربات بله"],
+    ["EITAA_BOT_TOKEN", "توکن ایتایار"],
+    ["RUBIKA_BOT_TOKEN", "توکن روبیکا"],
+    ["SOROUSH_BOT_TOKEN", "توکن سروش‌پلاس"],
+  ]) {
+    secKindSel.add(new Option(lbl, val));
+  }
+  const secLabelIn = el("input");
+  secLabelIn.name = "label";
+  secLabelIn.required = true;
+  secLabelIn.placeholder = "توکن کانال اصلی";
+  const secRawIn = el("input");
+  secRawIn.name = "raw_secret";
+  secRawIn.type = "password";
+  secRawIn.dir = "ltr";
+  secRawIn.required = true;
+  secRawIn.autocomplete = "off";
+  secRawIn.placeholder = "123456:ABC-DEF...";
+  const secBtn = el("button", "ذخیره کلید در خزانه (Vault)", "btn-outline");
+  secBtn.type = "submit";
+  secretForm.append(
+    wrapField("نوع کلید", secKindSel),
+    wrapField("برچسب کلید", secLabelIn),
+    wrapField("مقدار کلید/توکن", secRawIn),
+    secBtn,
+  );
+  secretForm.onsubmit = safe(async e => {
+    e.preventDefault();
+    const payload = Object.fromEntries(new FormData(secretForm));
+    secRawIn.value = "";
+    await request(scoped("/security/secrets"), "POST", payload);
+    status("کلید با امنیت در خزانه ذخیره شد.");
+    await show("destinations");
+  });
+
   const addForm = el("form", null, "form-stack");
   const kindSel = el("select");
   kindSel.name = "source_kind";
@@ -246,7 +298,7 @@ async function renderSources(mount, stamp) {
   chanIn.name = "canonical_channel_id";
   chanIn.required = true;
   chanIn.dir = "ltr";
-  chanIn.placeholder = "@tech_news_ir";
+  chanIn.placeholder = "-1001234567890";
   const addBtn = el("button", "افزودن منبع", "btn-primary");
   addBtn.type = "submit";
   addForm.append(
@@ -327,11 +379,64 @@ async function renderSources(mount, stamp) {
 
 /* ================= VIEW 3: DESTINATIONS ================= */
 async function renderDestinations(mount, stamp) {
-  const [dests, secrets] = await Promise.all([fetchList("/destinations"), fetchList("/security/secrets").catch(() => [])]);
+  const [dests, secrets, consents] = await Promise.all([
+    fetchList("/destinations"),
+    fetchList("/security/secrets").catch(() => []),
+    fetchList("/security/consents").catch(() => []),
+  ]);
   if (stamp !== generation) return;
+
+  const CONSENT_SCOPES = {
+    TELEGRAM: "TELEGRAM_MESSENGER",
+    BALE: "BALE_MESSENGER",
+    EITAA: "EITAA_MESSENGER",
+    RUBIKA_EXPERIMENTAL: "RUBIKA_MESSENGER",
+    SOROUSH_EXPERIMENTAL: "SOROUSH_MESSENGER",
+  };
+  const grantedScopes = new Set(consents.filter(c => c.is_granted).map(c => c.provider_scope));
 
   const selectedSel = el("select");
   setOptions(selectedSel, dests, itemLabel, false);
+
+  const consentBox = el("div", null, "stack");
+  const consentStatusEl = el("div", "", "muted");
+  const consentGrantBtn = button(
+    "ثبت رضایت اتصال به پروایدر",
+    safe(async () => {
+      const dest = dests.find(d => d.id === selectedSel.value);
+      if (!dest) return;
+      const scope = CONSENT_SCOPES[dest.platform];
+      await request(scoped("/security/consents"), "PUT", {
+        provider_scope: scope,
+        is_granted: true,
+        consent_version: "1.0",
+      });
+      status(`رضایت اتصال به ${platform(dest.platform)} (${scope}) ثبت شد.`);
+      await show("destinations");
+    }),
+    "btn-amber btn-block",
+  );
+  consentBox.append(consentStatusEl, consentGrantBtn);
+
+  function syncConsentBox() {
+    const dest = dests.find(d => d.id === selectedSel.value);
+    if (!dest) {
+      consentStatusEl.textContent = "ابتدا یک مقصد انتخاب یا ثبت کنید.";
+      consentGrantBtn.hidden = true;
+      return;
+    }
+    const scope = CONSENT_SCOPES[dest.platform];
+    const ok = grantedScopes.has(scope);
+    if (ok) {
+      consentStatusEl.textContent = `رضایت اتصال به ${platform(dest.platform)} (دامنه: ${scope}) فعال است.`;
+      consentGrantBtn.hidden = true;
+    } else {
+      consentStatusEl.textContent = `رضایت اتصال به ${platform(dest.platform)} (دامنه: ${scope}) ثبت نشده است؛ برای اجرای تست اتصال و ارسال آزمایشی ابتدا رضایت را تأیید کنید.`;
+      consentGrantBtn.hidden = false;
+    }
+  }
+  selectedSel.addEventListener("change", syncConsentBox);
+  syncConsentBox();
 
   const testConnBtn = button(
     "تست فنی اتصال",
@@ -358,6 +463,46 @@ async function renderDestinations(mount, stamp) {
     }),
     "btn-primary btn-block",
   );
+
+  const secretForm = el("form", null, "form-stack");
+  const secKindSel = el("select");
+  secKindSel.name = "secret_kind";
+  for (const [val, lbl] of [
+    ["TELEGRAM_BOT_TOKEN", "توکن ربات تلگرام"],
+    ["BALE_BOT_TOKEN", "توکن ربات بله"],
+    ["EITAA_BOT_TOKEN", "توکن ایتایار"],
+    ["RUBIKA_BOT_TOKEN", "توکن روبیکا"],
+    ["SOROUSH_BOT_TOKEN", "توکن سروش‌پلاس"],
+  ]) {
+    secKindSel.add(new Option(lbl, val));
+  }
+  const secLabelIn = el("input");
+  secLabelIn.name = "label";
+  secLabelIn.required = true;
+  secLabelIn.placeholder = "توکن کانال اصلی";
+  const secRawIn = el("input");
+  secRawIn.name = "raw_secret";
+  secRawIn.type = "password";
+  secRawIn.dir = "ltr";
+  secRawIn.required = true;
+  secRawIn.autocomplete = "off";
+  secRawIn.placeholder = "123456:ABC-DEF...";
+  const secBtn = el("button", "ذخیره کلید در خزانه (Vault)", "btn-outline");
+  secBtn.type = "submit";
+  secretForm.append(
+    wrapField("نوع کلید", secKindSel),
+    wrapField("برچسب کلید", secLabelIn),
+    wrapField("مقدار کلید/توکن", secRawIn),
+    secBtn,
+  );
+  secretForm.onsubmit = safe(async e => {
+    e.preventDefault();
+    const payload = Object.fromEntries(new FormData(secretForm));
+    secRawIn.value = "";
+    await request(scoped("/security/secrets"), "POST", payload);
+    status("کلید با امنیت در خزانه ذخیره شد.");
+    await show("destinations");
+  });
 
   const addForm = el("form", null, "form-stack");
   const platSel = el("select");
@@ -408,7 +553,8 @@ async function renderDestinations(mount, stamp) {
 
   const rightCol = el("div", null, "stack");
   rightCol.append(
-    card("آزمون اتصال و ارسال آزمایشی", wrapField("مقصد انتخاب‌شده", selectedSel), testConnBtn, wrapField("متن تست واقعی", testText), testPubBtn),
+    card("آزمون اتصال و ارسال آزمایشی", wrapField("مقصد انتخاب‌شده", selectedSel), consentBox, testConnBtn, wrapField("متن تست واقعی", testText), testPubBtn),
+    card("ثبت کلید در خزانه اسرار (Secret Vault)", secretForm),
     card("افزودن مقصد جدید", addForm),
   );
   const grid = el("div", null, "grid-2");
@@ -1193,6 +1339,459 @@ function wrapField(labelText, control) {
   return wrap;
 }
 
+const TICKET_STATUS_FA = {
+  OPEN: "باز",
+  WAITING_CUSTOMER: "در انتظار پاسخ شما",
+  CLOSED: "بسته",
+};
+
+function ticketPill(status) {
+  const tone =
+    status === "CLOSED" ? " stopped" : status === "WAITING_CUSTOMER" ? " warning" : "";
+  return el("span", TICKET_STATUS_FA[status] || status, "pill" + tone);
+}
+
+let fieldErrorSeq = 0;
+
+function markFieldError(fieldWrap, input, text) {
+  fieldWrap.querySelectorAll('[role="alert"]').forEach(node => node.remove());
+  if (!text) {
+    input.removeAttribute("aria-invalid");
+    input.removeAttribute("aria-describedby");
+    return;
+  }
+  const error = fieldError(text);
+  error.id = "error-" + (input.name || "field") + "-" + ++fieldErrorSeq;
+  fieldWrap.append(error);
+  input.setAttribute("aria-invalid", "true");
+  input.setAttribute("aria-describedby", error.id);
+}
+
+function networkNotice(detail, retry) {
+  const box = el("div", null, "notice danger-zone");
+  box.append(
+    el("strong", "خطای ارتباط با سرور"),
+    el("p", detail || "ارتباط با سرور برقرار نشد؛ اتصال شبکه را بررسی کنید و دوباره تلاش کنید."),
+  );
+  box.setAttribute("role", "alert");
+  if (retry) box.append(button("تلاش مجدد", retry, "btn-outline"));
+  return box;
+}
+
+async function renderSupport(host, stamp) {
+  const scope = workspace;
+  const alive = () => stamp === generation && scope === workspace;
+  const listHost = el("div", null, "stack");
+  const detailHost = el("div", null, "stack");
+
+  async function refreshList() {
+    listHost.replaceChildren(loadingState("در حال بارگذاری فهرست تیکت‌ها…"));
+    let res;
+    try {
+      res = await query("/tickets");
+    } catch (err) {
+      if (!alive()) return;
+      listHost.replaceChildren(
+        card("تیکت‌های فضای کاری", err.status ? errorNotice(err.status) : networkNotice()),
+      );
+      return;
+    }
+    if (!alive()) return;
+    const items = res.items || [];
+    listHost.replaceChildren(
+      card(
+        "تیکت‌های فضای کاری",
+        items.length
+          ? table(
+              [
+                ["موضوع", "subject"],
+                ["وضعیت", it => ticketPill(it.status)],
+                ["آخرین بروزرسانی", it => date(it.updated_at)],
+                ["عملیات", it => button("مشاهده گفت‌وگو", safe(() => openTicket(it.id)), "btn-outline btn-sm")],
+              ],
+              items,
+            )
+          : emptyState({
+              title: "هنوز تیکتی در این فضای کاری ثبت نشده است",
+              hint: "اولین درخواست پشتیبانی خود را از فرم بالا ثبت کنید تا گفت‌وگو در همین صفحه نمایش داده شود.",
+            }),
+      ),
+    );
+  }
+
+  async function openTicket(id) {
+    const ticketScope = workspace;
+    const ticketAlive = () => stamp === generation && ticketScope === workspace;
+    detailHost.replaceChildren(loadingState("در حال بارگذاری گفت‌وگو…"));
+    let tk;
+    try {
+      tk = await query("/tickets/" + encodeURIComponent(id));
+    } catch (err) {
+      if (!ticketAlive()) return;
+      detailHost.replaceChildren(err.status ? errorNotice(err.status) : networkNotice());
+      return;
+    }
+    if (!ticketAlive()) return;
+    const msgs = el("div", null, "stack");
+    for (const m of tk.messages || []) {
+      const box = el("div", null, "notice");
+      box.append(
+        el("strong", (m.author_role === "OPERATOR" ? "اپراتور" : "کاربر") + " — " + date(m.created_at)),
+        el("p", m.body_text),
+      );
+      msgs.append(box);
+    }
+    const convo = card("گفت‌وگو: " + tk.subject, ticketPill(tk.status), msgs);
+    if (tk.status === "CLOSED") {
+      convo.append(
+        el(
+          "p",
+          "این تیکت بسته شده است؛ امکان ثبت پاسخ جدید وجود ندارد. در صورت نیاز، موضوع را در تیکت تازه‌ای پیگیری کنید.",
+          "empty",
+        ),
+      );
+      detailHost.replaceChildren(convo);
+      return;
+    }
+    detailHost.replaceChildren(convo, buildReplyForm(id));
+  }
+
+  function buildReplyForm(id) {
+    const replyInput = el("textarea");
+    replyInput.name = "message";
+    replyInput.rows = 3;
+    replyInput.placeholder = "پاسخ خود را بنویسید...";
+    const replyField = formField({ name: "message", label: "پاسخ شما", required: true }, replyInput);
+    const sendBtn = el("button", "ارسال پاسخ", "btn-primary");
+    sendBtn.type = "submit";
+    const replyForm = el("form", null, "stack");
+    replyForm.noValidate = true;
+    const replyNotice = el("div", null, "stack");
+    replyForm.append(replyField, sendBtn);
+    let busy = false;
+    replyForm.onsubmit = async e => {
+      e.preventDefault();
+      const message = replyInput.value.trim();
+      markFieldError(replyField, replyInput, message ? null : "متن پاسخ را وارد کنید.");
+      if (!message || busy) return;
+      busy = true;
+      sendBtn.disabled = true;
+      sendBtn.textContent = "در حال ارسال…";
+      try {
+        await request(scoped("/tickets/" + encodeURIComponent(id) + "/messages"), "POST", { message });
+        if (!alive()) return;
+        status("پاسخ تیکت ثبت شد.");
+        await openTicket(id);
+        await refreshList();
+      } catch (err) {
+        if (alive()) replyNotice.replaceChildren(err.status ? errorNotice(err.status) : networkNotice());
+      } finally {
+        busy = false;
+        sendBtn.disabled = false;
+        sendBtn.textContent = "ارسال پاسخ";
+      }
+    };
+    const wrap = el("div", null, "stack");
+    wrap.append(replyForm, replyNotice);
+    return wrap;
+  }
+
+  const createForm = el("form", null, "stack");
+  createForm.noValidate = true;
+  const subjInput = el("input");
+  subjInput.name = "subject";
+  subjInput.required = true;
+  subjInput.placeholder = "مثلاً: مشکل اتصال کانال تلگرام";
+  const bodyInput = el("textarea");
+  bodyInput.name = "message";
+  bodyInput.rows = 4;
+  bodyInput.required = true;
+  bodyInput.placeholder = "شرح کامل مشکل، زمان وقوع و پیام خطای دریافتی…";
+  const subjField = formField({ name: "subject", label: "موضوع تیکت", required: true }, subjInput);
+  const bodyField = formField({ name: "message", label: "شرح مشکل یا درخواست", required: true }, bodyInput);
+  const createBtn = el("button", "ثبت تیکت جدید", "btn-primary");
+  createBtn.type = "submit";
+  const createNotice = el("div", null, "stack");
+  createForm.append(subjField, bodyField, createBtn);
+  let creating = false;
+  createForm.onsubmit = async e => {
+    e.preventDefault();
+    const subject = subjInput.value.trim();
+    const message = bodyInput.value.trim();
+    markFieldError(subjField, subjInput, subject ? null : "موضوع تیکت را وارد کنید.");
+    markFieldError(bodyField, bodyInput, message ? null : "شرح مشکل یا درخواست را وارد کنید.");
+    if (!subject || !message || creating) return;
+    creating = true;
+    createBtn.disabled = true;
+    createBtn.textContent = "در حال ارسال…";
+    try {
+      const created = await request(scoped("/tickets"), "POST", { subject, message });
+      if (!alive()) return;
+      subjInput.value = "";
+      bodyInput.value = "";
+      status("تیکت با موفقیت ثبت شد.");
+      await refreshList();
+      if (created?.id) await openTicket(created.id);
+    } catch (err) {
+      if (alive()) createNotice.replaceChildren(err.status ? errorNotice(err.status) : networkNotice());
+    } finally {
+      creating = false;
+      createBtn.disabled = false;
+      createBtn.textContent = "ثبت تیکت جدید";
+    }
+  };
+
+  host.replaceChildren(card("ثبت تیکت پشتیبانی جدید", createForm, createNotice), listHost, detailHost);
+  await refreshList();
+}
+
+function failureBox(err, retry, detail) {
+  const wrap = el("div", null, "stack");
+  wrap.append(err.status ? errorNotice(err.status, detail) : networkNotice(null, retry));
+  if (err.status && retry) wrap.append(button("تلاش مجدد", retry, "btn-outline"));
+  return wrap;
+}
+
+let shopSelection = null;
+
+function idempotencyFor(store, payload) {
+  const sig = JSON.stringify(payload);
+  if (!store.key || store.sig !== sig) {
+    store.key = crypto.randomUUID();
+    store.sig = sig;
+  }
+  return store.key;
+}
+
+async function renderShop(host, stamp) {
+  const scope = workspace;
+  const alive = () => stamp === generation && scope === workspace;
+  if (shopSelection && shopSelection.scope !== scope) shopSelection = null;
+
+  host.replaceChildren(loadingState("در حال بارگذاری فروشگاه و سفارش‌ها…"));
+  let products = [];
+  let orders = [];
+  try {
+    const [pRes, oRes] = await Promise.all([query("/shop/products"), query("/shop/orders")]);
+    if (!alive()) return;
+    products = pRes.items || [];
+    orders = oRes.items || [];
+  } catch (err) {
+    if (!alive()) return;
+    if (err.status === 403) {
+      const notice = el("div", null, "notice danger-zone");
+      notice.setAttribute("role", "alert");
+      notice.append(
+        el("strong", "قابلیت فروشگاه برای این فضای کاری فعال نیست"),
+        el("p", "دسترسی به فروشگاه و سفارش‌ها برای این فضای کاری فعال نشده است؛ از اپراتور سامانه بخواهید مجوز «سفارش‌ها» (allow_orders) را برای این فضای کاری فعال کند."),
+      );
+      host.replaceChildren(card("فروشگاه و سفارش‌ها", notice));
+    } else {
+      host.replaceChildren(card("فروشگاه و سفارش‌ها", failureBox(err, () => show("shop"))));
+    }
+    return;
+  }
+
+  const detailHost = el("div", null, "stack");
+  detailHost.append(emptyState({ title: "سفارشی برای مشاهده انتخاب نشده است", hint: "پس از انتخاب یک سفارش، پیش‌فاکتور، تاریخچهٔ وضعیت و عملیات آن در همین بخش نمایش داده می‌شود." }));
+
+  async function openOrder(id) {
+    const orderScope = workspace;
+    const orderAlive = () => stamp === generation && orderScope === workspace;
+    detailHost.replaceChildren(loadingState("در حال بارگذاری پیش‌فاکتور و جزئیات سفارش…"));
+    let o;
+    try {
+      o = await query("/shop/orders/" + encodeURIComponent(id));
+    } catch (err) {
+      if (orderAlive()) detailHost.replaceChildren(failureBox(err, () => openOrder(id)));
+      return;
+    }
+    if (!orderAlive()) return;
+    shopSelection = { orderId: id, scope: workspace };
+
+    const itemsTbl = table([
+      ["کالا (اسنپ‌شات)", "product_title_snapshot"],
+      ["قیمت واحد (ریال)", it => fa(it.unit_price_snapshot_rial)],
+      ["تعداد", it => fa(it.quantity)],
+      ["جمع ردیف", it => fa(it.line_total_rial)],
+    ], o.items || []);
+    const histTbl = table([
+      ["از", it => it.from_status || "—"],
+      ["به", it => statusPill(it.to_status)],
+      ["نقش", "actor_role"],
+      ["یادداشت", "note"],
+      ["زمان", it => date(it.created_at)],
+    ], o.history || []);
+
+    const opsNotice = el("div", null, "stack");
+    const receiptBox = el("div", null, "form-stack");
+    const actionsRow = el("div", null, "toolbar");
+    const actionButtons = [];
+    const guard = { busy: false };
+    const runOrderOp = async (store, path, payload, doneMsg, btnNode, btnLabel, method = "POST") => {
+      if (guard.busy) return;
+      guard.busy = true; for (const b of actionButtons) b.disabled = true;
+      if (btnNode) btnNode.textContent = "در حال ثبت…";
+      try {
+        await request(scoped(path), method, payload, { idempotencyKey: idempotencyFor(store, payload) });
+        store.key = null;
+        if (!orderAlive()) return;
+        status(doneMsg);
+        shopSelection = { orderId: id, scope: workspace };
+        await show("shop");
+      } catch (err) {
+        if (!orderAlive()) return;
+        const conflict = err.status === 409;
+        opsNotice.replaceChildren(failureBox(
+          err,
+          conflict ? () => openOrder(id) : () => btnNode && btnNode.click(),
+          conflict ? "این عملیات با وضعیت فعلی سفارش هم‌خوانی ندارد؛ جزئیات سفارش دوباره بارگذاری می‌شود." : null,
+        ));
+      } finally {
+        guard.busy = false; for (const b of actionButtons) b.disabled = false;
+        if (btnNode) btnNode.textContent = btnLabel;
+      }
+    };
+
+    if (o.status === "PROFORMA") {
+      const recInput = el("input"); recInput.placeholder = "یادداشت یا کد پیگیری رسید آزمایشی...";
+      const recField = formField({ name: "receipt_note", label: "یادداشت یا کد پیگیری رسید", required: true }, recInput);
+      const recStore = { key: null, sig: "" };
+      const recBtn = button("ثبت رسید آزمایشی", async () => {
+        const note = recInput.value.trim();
+        markFieldError(recField, recInput, note ? null : "یادداشت یا کد پیگیری رسید را وارد کنید.");
+        if (!note || guard.busy) return;
+        await runOrderOp(recStore, "/shop/orders/" + encodeURIComponent(id) + "/receipt", { receipt_note: note }, "رسید ثبت شد (وضعیت: RECEIPT_SUBMITTED).", recBtn, "ثبت رسید آزمایشی");
+      }, "btn-outline");
+      actionButtons.push(recBtn);
+      receiptBox.append(recField, recBtn);
+    }
+
+    const nextMap = {
+      PROFORMA: ["PAID", "CANCELLED"],
+      RECEIPT_SUBMITTED: ["PAID", "CANCELLED"],
+      PAID: ["FULFILLED", "CANCELLED"],
+    };
+    for (const nextSt of nextMap[o.status] || []) {
+      const stStore = { key: null, sig: "" };
+      const stBtn = button("تغییر وضعیت به " + nextSt, async () => {
+        await runOrderOp(stStore, "/shop/orders/" + encodeURIComponent(id) + "/status", { status: nextSt, note: "تغییر وضعیت از پنل" }, "وضعیت سفارش به " + nextSt + " تغییر یافت.", stBtn, "تغییر وضعیت به " + nextSt, "PATCH");
+      }, nextSt === "CANCELLED" ? "btn-outline" : "btn-primary");
+      actionButtons.push(stBtn);
+      actionsRow.append(stBtn);
+    }
+
+    detailHost.replaceChildren(
+      card(
+        "پیش‌فاکتور و جزئیات سفارش — " + o.customer_name,
+        statusPill(o.status),
+        el("p", "جمع کل پیش‌فاکتور: " + fa(o.total_amount_rial) + " ریال"),
+        itemsTbl,
+        receiptBox,
+        actionsRow,
+        opsNotice,
+        el("h3", "تاریخچه وضعیت سفارش"),
+        histTbl,
+      ),
+    );
+  }
+
+  const prodForm = el("form", null, "form-stack");
+  prodForm.noValidate = true;
+  const skuIn = el("input"); const skuField = formField({ name: "sku", label: "کد کالا (SKU)", required: true }, skuIn);
+  const titleIn = el("input"); const titleField = formField({ name: "title", label: "نام کالا", required: true }, titleIn);
+  const priceIn = el("input"); const priceField = formField({ name: "unit_price_rial", label: "قیمت واحد (ریال)", required: true }, priceIn);
+  const prodBtn = el("button", "ثبت کالا", "btn-primary"); prodBtn.type = "submit";
+  prodForm.append(skuField, titleField, priceField, prodBtn);
+  const prodNotice = el("div", null, "stack");
+  const prodIdem = { key: null, sig: "" };
+  let prodBusy = false;
+  prodForm.onsubmit = async e => {
+    e.preventDefault();
+    const sku = skuIn.value.trim(); const title = titleIn.value.trim(); const price = Number(priceIn.value);
+    markFieldError(skuField, skuIn, sku ? null : "کد کالا (SKU) را وارد کنید.");
+    markFieldError(titleField, titleIn, title ? null : "نام کالا را وارد کنید.");
+    markFieldError(priceField, priceIn, price > 0 ? null : "قیمت واحد باید عددی بزرگ‌تر از صفر باشد.");
+    if (!sku || !title || !(price > 0) || prodBusy) return;
+    prodBusy = true; prodBtn.disabled = true; prodBtn.textContent = "در حال ثبت…";
+    try {
+      const payload = { sku, title, unit_price_rial: price };
+      await request(scoped("/shop/products"), "POST", payload, { idempotencyKey: idempotencyFor(prodIdem, payload) });
+      prodIdem.key = null;
+      if (!alive()) return;
+      status("کالا ثبت شد.");
+      await show("shop");
+    } catch (err) {
+      if (alive()) prodNotice.replaceChildren(failureBox(err, () => prodForm.requestSubmit()));
+    } finally {
+      prodBusy = false; prodBtn.disabled = false; prodBtn.textContent = "ثبت کالا";
+    }
+  };
+
+  const orderForm = el("form", null, "form-stack");
+  orderForm.noValidate = true;
+  const custIn = el("input"); const custField = formField({ name: "customer_name", label: "نام مشتری", required: true }, custIn);
+  const contactIn = el("input"); const contactField = formField({ name: "customer_contact", label: "شماره تماس یا شناسه مشتری" }, contactIn);
+  const prodSel = el("select"); const prodSelField = formField({ name: "product_id", label: "کالا", required: true }, prodSel);
+  setOptions(prodSel, products, p => p.title + " (" + fa(p.unit_price_rial) + " ریال)");
+  const qtyIn = el("input"); const qtyField = formField({ name: "quantity", label: "تعداد", required: true }, qtyIn);
+  qtyIn.type = "number"; qtyIn.min = "1"; qtyIn.value = "1";
+  const orderBtn = el("button", "ثبت سفارش و صدور پیش‌فاکتور", "btn-primary"); orderBtn.type = "submit";
+  orderForm.append(custField, contactField, prodSelField, qtyField, orderBtn);
+  const orderNotice = el("div", null, "stack");
+  const orderIdem = { key: null, sig: "" };
+  let orderBusy = false;
+  orderForm.onsubmit = async e => {
+    e.preventDefault();
+    const customer = custIn.value.trim(); const quantity = Number(qtyIn.value);
+    markFieldError(custField, custIn, customer ? null : "نام مشتری را وارد کنید.");
+    markFieldError(prodSelField, prodSel, prodSel.value ? null : "یک کالا برای سفارش انتخاب کنید.");
+    markFieldError(qtyField, qtyIn, quantity >= 1 ? null : "تعداد باید عددی مساوی یا بزرگ‌تر از ۱ باشد.");
+    if (!customer || !prodSel.value || !(quantity >= 1) || orderBusy) return;
+    orderBusy = true; orderBtn.disabled = true; orderBtn.textContent = "در حال ثبت…";
+    try {
+      const payload = {
+        customer_name: customer,
+        customer_contact: contactIn.value.trim(),
+        items: [{ product_id: prodSel.value, quantity }],
+      };
+      const created = await request(scoped("/shop/orders"), "POST", payload, { idempotencyKey: idempotencyFor(orderIdem, payload) });
+      orderIdem.key = null;
+      if (!alive()) return;
+      status("سفارش و پیش‌فاکتور ثبت شد.");
+      shopSelection = created?.id ? { orderId: created.id, scope: workspace } : null;
+      await show("shop");
+    } catch (err) {
+      if (alive()) orderNotice.replaceChildren(failureBox(err, () => orderForm.requestSubmit()));
+    } finally {
+      orderBusy = false; orderBtn.disabled = false; orderBtn.textContent = "ثبت سفارش و صدور پیش‌فاکتور";
+    }
+  };
+
+  const ordersCard = card("سفارش‌های ثبت‌شده",
+    orders.length
+      ? table([
+          ["مشتری", "customer_name"],
+          ["وضعیت", it => statusPill(it.status)],
+          ["جمع کل (ریال)", it => fa(it.total_amount_rial)],
+          ["تاریخ", it => date(it.created_at)],
+          ["عملیات", it => button("پیش‌فاکتور / وضعیت", () => openOrder(it.id), "btn-outline btn-sm")],
+        ], orders)
+      : emptyState({ title: "هنوز سفارشی ثبت نشده است", hint: "با فرم «ثبت سفارش جدید» اولین سفارش و پیش‌فاکتور این فضای کاری را ثبت کنید." }),
+  );
+
+  host.replaceChildren(
+    card("تعریف کالا", prodForm, prodNotice),
+    card("ثبت سفارش جدید",
+      products.length ? orderForm : emptyState({ title: "برای ثبت سفارش ابتدا حداقل یک کالا تعریف کنید", hint: "از فرم «تعریف کالا» یک محصول با کد SKU و قیمت واحد ثبت کنید." }),
+      orderNotice,
+    ),
+    ordersCard,
+    detailHost,
+  );
+  if (shopSelection?.orderId) await openOrder(shopSelection.orderId);
+}
+
 const RENDERERS = {
   dashboard: renderDashboard,
   sources: renderSources,
@@ -1205,6 +1804,8 @@ const RENDERERS = {
   ai: renderAI,
   drafts: renderDrafts,
   delivery: renderDelivery,
+  support: renderSupport,
+  shop: renderShop,
   operations: renderOperations,
 };
 
@@ -1321,6 +1922,29 @@ $("login").onsubmit = safe(async event => {
   history.replaceState({}, "", "/app/dashboard");
   await show("dashboard");
 });
+
+const toggleAuthBtn = $("toggle-auth");
+const regForm = $("register");
+if (toggleAuthBtn && regForm) {
+  toggleAuthBtn.addEventListener("click", () => {
+    const showReg = regForm.hidden;
+    regForm.hidden = !showReg;
+    $("login").hidden = showReg;
+    toggleAuthBtn.textContent = showReg ? "حساب دارید؟ بازگشت به ورود" : "حساب ندارید؟ ثبت‌نام دمو";
+  });
+  regForm.addEventListener("submit", safe(async e => {
+    e.preventDefault();
+    const payload = Object.fromEntries(new FormData(regForm));
+    regForm.elements.owner_password.value = "";
+    await request("/auth/register", "POST", payload);
+    status("ثبت‌نام دمو انجام شد؛ اکنون وارد شوید.");
+    $("login").elements.email.value = payload.owner_email;
+    $("login").elements.tenant_slug.value = payload.slug;
+    regForm.hidden = true;
+    $("login").hidden = false;
+    toggleAuthBtn.textContent = "حساب ندارید؟ ثبت‌نام دمو";
+  }));
+}
 
 async function poll() {
   try {

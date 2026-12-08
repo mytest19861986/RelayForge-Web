@@ -41,6 +41,7 @@ def destinations(request, wsId: UUID, limit: int = 50, cursor: UUID | None = Non
 @router.post("/workspaces/{wsId}/destinations")
 def add_destination(request, wsId: UUID, data: dto.DestinationInput):
     require_permission(request, "manage_workspaces")
+    require_tenant_grant(request.tenant["tenant_id"], "allow_destination")
     require_workspace(wsId)
     read_secret(wsId, data.secret_id, SECRET_KINDS[data.platform])
     get_brand(wsId, data.brand_identity_id)
@@ -106,11 +107,52 @@ def purge_queue(request, wsId: UUID, destId: UUID):
     return ack(request, identifier=destId, cancelled_count=count)
 
 
+CONSENT_SCOPES = {
+    "TELEGRAM": "TELEGRAM_MESSENGER",
+    "BALE": "BALE_MESSENGER",
+    "EITAA": "EITAA_MESSENGER",
+    "RUBIKA_EXPERIMENTAL": "RUBIKA_MESSENGER",
+    "SOROUSH_EXPERIMENTAL": "SOROUSH_MESSENGER",
+}
+
+
+DEFAULT_GRANTS = {
+    "allow_source": True,
+    "allow_destination": True,
+    "allow_orders": False,
+    "allow_notification": True,
+}
+
+
+def require_tenant_grant(tenant_id, column: str):
+    row = first(
+        f"SELECT {column} FROM app.tenant_capability_grants WHERE tenant_id = %s", (tenant_id,)
+    )
+    allowed = bool(row[column]) if row is not None else DEFAULT_GRANTS[column]
+    if not allowed:
+        raise ProblemError(403)
+
+
+def require_messenger_consent(ws_id, platform):
+    scope = CONSENT_SCOPES.get(platform)
+    if not scope:
+        return
+    granted = first(
+        "SELECT 1 FROM app.external_consents WHERE workspace_id = %s "
+        "AND provider_scope = %s AND is_granted = TRUE",
+        (ws_id, scope),
+    )
+    if not granted:
+        raise ProblemError(403)
+
+
 @router.post("/workspaces/{wsId}/destinations/{destId}/test-connection")
 def test_connection(request, wsId: UUID, destId: UUID):
     require_permission(request, "manage_workspaces")
+    require_tenant_grant(request.tenant["tenant_id"], "allow_destination")
     destination = scoped_destination(wsId, destId)
     platform = destination["platform"]
+    require_messenger_consent(wsId, platform)
     token = credentials(wsId, destination["secret_id"], SECRET_KINDS[platform])
     try:
         info = CONNECTORS[platform]().test_connection(token)
@@ -150,6 +192,7 @@ def publish_record(request, ws_id, dest_id, marker, action, details):
 @router.post("/workspaces/{wsId}/destinations/{destId}/test-publish")
 def test_publish(request, wsId: UUID, destId: UUID, data: dto.TestPublishInput):
     require_permission(request, "publish")
+    require_tenant_grant(request.tenant["tenant_id"], "allow_destination")
     destination = scoped_destination(wsId, destId, for_update=True)
     tenant = request.tenant["tenant_id"]
     key = get_idempotency_token(request)
@@ -157,6 +200,7 @@ def test_publish(request, wsId: UUID, destId: UUID, data: dto.TestPublishInput):
     claim, done = (uuid5(NAMESPACE_URL, f"{seed}:{phase}") for phase in ("claim", "receipt"))
     text_hash = hashlib.sha256(data.text.encode()).hexdigest()
     platform = destination["platform"]
+    require_messenger_consent(wsId, platform)
     token = credentials(wsId, destination["secret_id"], SECRET_KINDS[platform])
     compilation = compile_rich_text(CanonicalRichText(data.text), platform)
     if compilation.length_overflow or not data.text.strip():

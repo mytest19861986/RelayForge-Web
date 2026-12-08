@@ -1,0 +1,30 @@
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+
+# Real FFmpeg/ffprobe, git and DejaVu fonts for the verification suite.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ffmpeg \
+        git \
+        fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/* \
+    && command -v ffmpeg \
+    && command -v ffprobe
+
+WORKDIR /workspace
+
+COPY pyproject.toml ./
+COPY src ./src
+RUN pip install --no-cache-dir -e '.[dev]'
+
+COPY migrations ./migrations
+COPY RelayForge_Architecture/contracts ./RelayForge_Architecture/contracts
+COPY tests ./tests
+COPY scripts ./scripts
+COPY ruff.toml .importlinter ./
+
+# The compose verify service bind-mounts the live checkout over /workspace.
+RUN git config --global --add safe.directory /workspace
+
+CMD ["pytest", "tests/unit", "tests/integration", "-v", "-s"]

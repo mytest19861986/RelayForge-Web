@@ -90,13 +90,13 @@ def catalog(admin_dsn):
                 JOIN pg_catalog.pg_namespace n ON n.oid = relnamespace
                 WHERE n.nspname = 'app' AND relkind = 'r'
             """).fetchall()
-            assert len(tables) == 51
-            assert sum(persistence == "p" for _, persistence, _ in tables) == 50
+            assert len(tables) == 59
+            assert sum(persistence == "p" for _, persistence, _ in tables) == 58
             assert {name for name, persistence, _ in tables if persistence == "u"} == {
                 "rate_limit_counters"
             }
             force_rls_count = sum(enforced for _, _, enforced in tables)
-            assert force_rls_count == 51
+            assert force_rls_count == 59
             policies = conn.execute("""
                 SELECT DISTINCT tablename FROM pg_catalog.pg_policies
                 WHERE schemaname = 'app' AND 'relayforge_migrator' = ANY(roles)
@@ -131,7 +131,7 @@ def catalog(admin_dsn):
 
 
 def test_schema_catalog_and_idempotency(catalog):
-    assert catalog["force_rls_count"] == catalog["table_count"] == 51
+    assert catalog["force_rls_count"] == catalog["table_count"] == 59
 
 
 def execute_smoke(dsn, source):

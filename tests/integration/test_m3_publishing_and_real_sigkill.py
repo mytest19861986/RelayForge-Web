@@ -68,6 +68,9 @@ def account(db):
         "secret_kind": "TELEGRAM_BOT_TOKEN", "label": "M3 bot",
         "raw_secret": "123456:local-m3-fixture",
     }), 201)["id"]
+    expect(authorized(result, "PUT", ws + "/security/consents", {
+        "provider_scope": "TELEGRAM_MESSENGER", "is_granted": True, "consent_version": "1.0",
+    }), 200)
     return result | {"secret_id": secret}
 
 

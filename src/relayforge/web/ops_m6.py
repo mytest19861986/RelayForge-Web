@@ -56,6 +56,12 @@ class RestoreInput(BackupInput):
 
 
 def alert(tenant, workspace, key, severity, title, body):
+    grant = first(
+        "SELECT allow_notification FROM app.tenant_capability_grants WHERE tenant_id = %s",
+        (tenant,),
+    )
+    if grant is not None and not grant["allow_notification"]:
+        return False
     rows(
         """
         INSERT INTO app.system_notifications
@@ -67,6 +73,7 @@ def alert(tenant, workspace, key, severity, title, body):
     """,
         (uuid4(), tenant, workspace, key, severity, title, body),
     )
+    return True
 
 
 @router.get(ROOT + "/dashboard")

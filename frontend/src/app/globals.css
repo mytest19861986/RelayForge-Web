@@ -1,0 +1,199 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================
+   RelayForge — Editorial Persian identity
+   Local Vazirmatn (self-hosted woff2, zero external CDN)
+   P2-NEXT-004: dashboard switches to the dark pastel theme
+   (matching source-cast.ir/dashboard reference).
+   ============================================================ */
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("/fonts/Vazirmatn-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("/fonts/Vazirmatn-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  /* پالت تاریک پاستلی — P2-NEXT-004 (مرجع source-cast.ir/dashboard) */
+  --dash-bg: #0f0d14;
+  --dash-bg-soft: #14121c;
+  --dash-surface: #1a1726;
+  --dash-surface-2: #211e30;
+  --dash-surface-hover: #2a2640;
+  --dash-ink: #f0ebff;
+  --dash-muted: #9b94b0;
+  --dash-line: rgba(240, 235, 255, 0.07);
+  --dash-line-strong: rgba(240, 235, 255, 0.12);
+  --lavender: #c4b5fd;
+  --violet: #a78bfa;
+  --mint: #6ee7b7;
+  --lemon: #fde68a;
+  --gold: #c9a56a;
+  --pink-pastel: #f9a8d4;
+  --rose: #fda4af;
+  --peach: #fdba74;
+  --sky: #7dd3fc;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
+  background: #f6f4ef;
+  color: #161b19;
+  font-variant-numeric: tabular-nums;
+}
+
+/* اُورلاین خطی هیرو — هویت نشریه‌ای (صفحات عمومی روشن) */
+.hero-rule::after {
+  content: "";
+  display: block;
+  margin-block-start: 14px;
+  border-block-end: 1px solid #d2c9b8;
+  inline-size: clamp(120px, 40cqw, 240px);
+}
+
+/* ---- پوستهٔ داشبورد (P2-NEXT-004: تم تاریک پاستلی) ---- */
+.dash-body {
+  background:
+    radial-gradient(ellipse 90% 60% at 85% -10%, rgba(196, 181, 253, 0.06), transparent 60%),
+    radial-gradient(ellipse 70% 50% at 0% 110%, rgba(249, 168, 212, 0.05), transparent 55%),
+    var(--dash-bg);
+  color: var(--dash-ink);
+}
+
+/* سایدبار با هالهٔ پاستلی مطابق مرجع */
+.dash-sidebar {
+  background:
+    radial-gradient(ellipse 80% 50% at 100% 0%, rgba(196, 181, 253, 0.08), transparent 55%),
+    radial-gradient(ellipse 60% 40% at 0% 100%, rgba(249, 168, 212, 0.06), transparent 50%),
+    var(--dash-surface);
+}
+@media (max-width: 1023px) {
+  .dash-sidebar {
+    width: 280px;
+    transform: translateX(100%);
+    transition: transform 0.28s ease;
+  }
+  .dash-sidebar[data-open="true"] {
+    transform: translateX(0);
+    box-shadow: -24px 0 60px rgba(5, 3, 12, 0.6);
+  }
+}
+
+/* آیتم فعال سایدبار: خط اکسنت + گرادیانت پاستلی (مطابق مرجع) */
+.dash-item-active {
+  background: linear-gradient(90deg, rgba(196, 181, 253, 0.18), rgba(249, 168, 212, 0.08));
+  box-shadow: inset 3px 0 0 0 #c4b5fd;
+}
+
+/* اسکرول‌بار باریک سایدبار تیره */
+.dash-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3452 transparent;
+}
+.dash-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.dash-scroll::-webkit-scrollbar-thumb {
+  background: #3a3452;
+  border-radius: 999px;
+}
+
+/* نوار پایین موبایل + هدر شناور با احترام به ناحیهٔ امن iOS */
+.dash-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.dash-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.dash-tabbar {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.25rem);
+}
+
+/* اهداف لمسی موبایل (P2-NEXT-003): حداقل ۴۴px ارتفاع برای دکمه‌ها/لینک‌ها/
+   برچسب‌های ورودی داخل بدنهٔ داشبورد — چک‌باکس و رادیو داخل برچسب خودشان
+   ناحیهٔ لمسی کامل برچسب را می‌گیرند. */
+@media (max-width: 767px) {
+  .dash-body main button,
+  .dash-body main a,
+  .dash-body main label {
+    min-height: 44px;
+  }
+  .dash-body main label:has(> input[type="checkbox"], > span > input[type="checkbox"]) {
+    display: flex;
+    align-items: center;
+  }
+}
+
+/* پیام خوش‌آمد با اعداد درشت — مطابق کارت KPI مرجع */
+.kpi-value {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* کارت KPI: گرادیانت مورب ۱۴۵ درجهٔ پاستلی + حاشیهٔ شفاف ۲۵٪ (مرجع) */
+.dash-kpi {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  padding: 1rem;
+}
+.dash-kpi-lemon {
+  background: linear-gradient(145deg, rgba(253, 230, 138, 0.16), rgba(253, 230, 138, 0.05));
+  border: 1px solid rgba(253, 230, 138, 0.25);
+}
+.dash-kpi-mint {
+  background: linear-gradient(145deg, rgba(110, 231, 183, 0.16), rgba(110, 231, 183, 0.05));
+  border: 1px solid rgba(110, 231, 183, 0.25);
+}
+.dash-kpi-gold {
+  background: linear-gradient(145deg, rgba(201, 165, 106, 0.18), rgba(201, 165, 106, 0.05));
+  border: 1px solid rgba(201, 165, 106, 0.25);
+}
+.dash-kpi-violet {
+  background: linear-gradient(145deg, rgba(167, 139, 250, 0.18), rgba(167, 139, 250, 0.05));
+  border: 1px solid rgba(167, 139, 250, 0.25);
+}
+
+/* بنر اعلان کشیدهٔ بالای داشبورد (rounded-2xl) */
+.dash-banner {
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 70% 120% at 100% 0%, rgba(196, 181, 253, 0.12), transparent 60%),
+    var(--dash-surface);
+  border: 1px solid var(--dash-line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* لینک با زیرخط حاشیه‌ای (صفحات عمومی روشن) */
+.link-quiet {
+  color: #0b6b5e;
+}
+.link-quiet:hover {
+  text-decoration: underline;
+}

@@ -10,7 +10,7 @@ from django.db import DatabaseError, transaction
 from django.http import JsonResponse
 from ninja import NinjaAPI
 from ninja.errors import HttpError, ValidationError
-from ninja.security import HttpBearer, SessionAuth
+from ninja.security import SessionAuth
 
 from relayforge.adapters.db_migrator import MIGRATIONS
 from relayforge.core.security import mask_secret_preview, scrub_sensitive_text
@@ -22,15 +22,24 @@ from relayforge.web import (
     learning_m4,
     media_m5,
     ops_m6,
+    orders_m9,
     routes_m2,
     routes_m3,
     schemas,
     studio_m4,
     styles_m4,
+    tickets_m9,
 )
 from relayforge.web.db import audit, first, lock_tenant, rows, set_context
 from relayforge.web.endpoints import ack, page, require_permission, require_workspace
-from relayforge.web.middleware import COOKIE, cookie_name, sha256
+from relayforge.web.middleware import (
+    COOKIE,
+    OPERATOR_COOKIE,
+    cookie_name,
+    login_throttled,
+    operator_cookie_name,
+    sha256,
+)
 from relayforge.web.problems import PROBLEMS, ProblemError, problem
 
 HASHER = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=2)
@@ -39,11 +48,33 @@ SESSION_SECONDS = 12 * 3600
 OPERATOR = "operator"
 
 
-class OperatorBearerAuth(HttpBearer):
-    def authenticate(self, request, token):
-        expected = os.environ.get("RF_OPERATOR_BEARER_TOKEN", "")
-        if expected and hmac.compare_digest(token.encode(), expected.encode()):
-            return True
+OPERATOR_SESSION_SECONDS = 3600
+
+
+class OperatorBearerAuth:
+    def __call__(self, request):
+        # 1) Server-side HttpOnly operator session cookie
+        raw = request.COOKIES.get(operator_cookie_name(request), "")
+        if raw and len(raw) <= 128:
+            row = first(
+                "SELECT id, actor FROM app.operator_sessions "
+                "WHERE token_hash = %s AND revoked_at IS NULL AND expires_at > clock_timestamp()",
+                (sha256(raw),),
+                using=OPERATOR,
+            )
+            if row:
+                request.operator_actor = row["actor"]
+                request.operator_session_id = row["id"]
+                return True
+        # 2) Backward-compatible Authorization: Bearer token
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:].strip()
+            expected = os.environ.get("RF_OPERATOR_BEARER_TOKEN", "")
+            if expected and hmac.compare_digest(token.encode(), expected.encode()):
+                request.operator_actor = "operator:bearer"
+                request.operator_session_id = None
+                return True
         return None
 
 
@@ -153,16 +184,31 @@ def health(request):
 def operator_tenants(request, limit: int = 50, cursor: UUID | None = None, q: str = ""):
     if not 1 <= limit <= 100 or len(q) > 120:
         raise ProblemError(422)
-    return page(rows("""
+    items = rows("""
         SELECT t.id,t.slug,t.display_name,t.status,t.created_at,
           max(p.max_cost_micros) FILTER (WHERE p.period_kind='DAILY') AS daily_max_cost_micros,
-          max(p.max_cost_micros) FILTER (WHERE p.period_kind='MONTHLY') AS monthly_max_cost_micros
-        FROM app.tenants t LEFT JOIN app.budget_policies p
+          max(p.max_cost_micros) FILTER (WHERE p.period_kind='MONTHLY') AS monthly_max_cost_micros,
+          coalesce(bool_and(g.allow_source), true) AS allow_source,
+          coalesce(bool_and(g.allow_destination), true) AS allow_destination,
+          coalesce(bool_and(g.allow_orders), false) AS allow_orders,
+          coalesce(bool_and(g.allow_notification), true) AS allow_notification
+        FROM app.tenants t
+        LEFT JOIN app.budget_policies p
           ON p.tenant_id=t.id AND p.policy_origin='OPERATOR_PLAN' AND p.is_active
+        LEFT JOIN app.tenant_capability_grants g
+          ON g.tenant_id=t.id
         WHERE (%s::uuid IS NULL OR t.id>%s)
           AND (strpos(lower(t.slug),lower(%s))>0 OR strpos(lower(t.display_name),lower(%s))>0)
         GROUP BY t.id ORDER BY t.id LIMIT %s
-    """, (cursor,cursor,q,q,limit+1), using=OPERATOR), limit)
+    """, (cursor, cursor, q, q, limit + 1), using=OPERATOR)
+    for item in items:
+        item["grants"] = {
+            "allow_source": bool(item.pop("allow_source")),
+            "allow_destination": bool(item.pop("allow_destination")),
+            "allow_orders": bool(item.pop("allow_orders")),
+            "allow_notification": bool(item.pop("allow_notification")),
+        }
+    return page(items, limit)
 
 
 @api.post("/operator/tenants", auth=operator_auth)
@@ -196,6 +242,113 @@ def provision(request, data: schemas.Provision):
                         status=201)
 
 
+def _tenant_grants(tenant_id):
+    row = first(
+        "SELECT allow_source, allow_destination, allow_orders, allow_notification "
+        "FROM app.tenant_capability_grants WHERE tenant_id = %s",
+        (tenant_id,),
+        using=OPERATOR,
+    )
+    if not row:
+        return {
+            "allow_source": True, "allow_destination": True,
+            "allow_orders": False, "allow_notification": True,
+        }
+    return {
+        "allow_source": bool(row["allow_source"]),
+        "allow_destination": bool(row["allow_destination"]),
+        "allow_orders": bool(row["allow_orders"]),
+        "allow_notification": bool(row["allow_notification"]),
+    }
+
+
+@api.post("/operator/login", auth=None)
+def operator_login(request, data: schemas.OperatorLogin):
+    name = operator_cookie_name(request)
+    if name == OPERATOR_COOKIE and not request.is_secure():
+        raise ProblemError(403)
+    expected = os.environ.get("RF_OPERATOR_BEARER_TOKEN", "")
+    provided = data.token.get_secret_value()
+    if not expected or not hmac.compare_digest(provided.encode(), expected.encode()):
+        raise ProblemError(401)
+    raw = secrets.token_urlsafe(32)
+    session_id = uuid4()
+    with transaction.atomic(using=OPERATOR):
+        rows(
+            "DELETE FROM app.operator_sessions WHERE expires_at <= clock_timestamp()",
+            using=OPERATOR,
+        )
+        rows(
+            "INSERT INTO app.operator_sessions (id, token_hash, actor, expires_at) "
+            "VALUES (%s, %s, %s, clock_timestamp() + interval '1 hour')",
+            (session_id, sha256(raw), "operator"),
+            using=OPERATOR,
+        )
+    response = JsonResponse(ack(request, actor="operator"))
+    response.set_cookie(
+        name, raw, max_age=OPERATOR_SESSION_SECONDS, httponly=True,
+        secure=request.is_secure(), samesite="Lax", path="/",
+    )
+    return response
+
+
+@api.post("/operator/logout", auth=operator_auth)
+def operator_logout(request):
+    raw = request.COOKIES.get(operator_cookie_name(request), "")
+    if raw:
+        with transaction.atomic(using=OPERATOR):
+            rows(
+                "UPDATE app.operator_sessions SET revoked_at = clock_timestamp() "
+                "WHERE token_hash = %s",
+                (sha256(raw),),
+                using=OPERATOR,
+            )
+    response = JsonResponse(ack(request))
+    response.delete_cookie(operator_cookie_name(request), path="/", samesite="Lax")
+    return response
+
+
+@api.put("/operator/tenants/{tenantId}/grants", auth=operator_auth)
+def update_tenant_grants(request, tenantId: UUID, data: schemas.TenantGrants):
+    actor = getattr(request, "operator_actor", "operator")
+    after = {
+        "allow_source": data.allow_source,
+        "allow_destination": data.allow_destination,
+        "allow_orders": data.allow_orders,
+        "allow_notification": data.allow_notification,
+    }
+    with transaction.atomic(using=OPERATOR):
+        lock_tenant(tenantId, using=OPERATOR)
+        set_context(tenantId, using=OPERATOR)
+        if not first("SELECT id FROM app.tenants WHERE id = %s AND status = 'ACTIVE'",
+                     (tenantId,), using=OPERATOR):
+            raise ProblemError(404)
+        before = _tenant_grants(tenantId)
+        rows("""
+            INSERT INTO app.tenant_capability_grants
+                (tenant_id, allow_source, allow_destination, allow_orders,
+                 allow_notification, updated_at)
+            VALUES (%s, %s, %s, %s, %s, clock_timestamp())
+            ON CONFLICT (tenant_id) DO UPDATE SET
+                allow_source = EXCLUDED.allow_source,
+                allow_destination = EXCLUDED.allow_destination,
+                allow_orders = EXCLUDED.allow_orders,
+                allow_notification = EXCLUDED.allow_notification,
+                updated_at = clock_timestamp()
+        """, (tenantId, data.allow_source, data.allow_destination, data.allow_orders,
+              data.allow_notification), using=OPERATOR)
+        request.tenant = {"tenant_id": tenantId, "role": "OPERATOR"}
+        audit(
+            request,
+            "OPERATOR_GRANTS_UPDATED",
+            "TENANT",
+            tenantId,
+            details={"actor": actor, "before": before, "after": after},
+            using=OPERATOR,
+        )
+    return ack(request, identifier=tenantId, grants=after)
+
+
 @api.put("/operator/tenants/{tenantId}/plan-quotas", auth=operator_auth)
 def plan_quotas(request, tenantId: UUID, data: schemas.PlanQuotas):
     with transaction.atomic(using=OPERATOR):
@@ -219,6 +372,54 @@ def password_matches(encoded, password):
         return False
     except VerificationError:
         return False
+
+
+DEMO_DAILY_MICROS = 500_000
+DEMO_MONTHLY_MICROS = 2_000_000
+
+
+@api.post("/auth/register", auth=None)
+def register(request, data: schemas.Register):
+    remote = request.META.get("REMOTE_ADDR") or "unknown"
+    if login_throttled(f"register:{remote}"):
+        raise ProblemError(429)
+    tenant_id, user_id = uuid4(), uuid4()
+    email = data.owner_email.lower()
+    password_hash = HASHER.hash(data.owner_password.get_secret_value())
+    wrapped = settings.VAULT.generate_wrapped_dek(tenant_id, 1)
+    with transaction.atomic(using=OPERATOR):
+        set_context(tenant_id, user_id, using=OPERATOR)
+        if first("SELECT 1 FROM app.users WHERE lower(email) = %s", (email,), using=OPERATOR):
+            raise ProblemError(409)
+        rows("INSERT INTO app.tenants (id, slug, display_name) VALUES (%s, %s, %s)",
+             (tenant_id, data.slug, data.display_name), using=OPERATOR)
+        rows("""
+            INSERT INTO app.users (id, email, display_name, password_hash_argon2id)
+            VALUES (%s, %s, %s, %s)
+        """, (user_id, email, data.owner_display_name, password_hash), using=OPERATOR)
+        rows("""
+            INSERT INTO app.tenant_memberships (id, tenant_id, user_id, role)
+            VALUES (%s, %s, %s, 'OWNER')
+        """, (uuid4(), tenant_id, user_id), using=OPERATOR)
+        rows("""
+            INSERT INTO app.tenant_encryption_keys
+                (id, tenant_id, key_version, wrapped_dek_ciphertext)
+            VALUES (%s, %s, 1, %s)
+        """, (uuid4(), tenant_id, wrapped), using=OPERATOR)
+        workspace = create_workspace(tenant_id, "default", "پیش‌فرض", using=OPERATOR)
+        update_plan_quotas(tenant_id, DEMO_DAILY_MICROS, DEMO_MONTHLY_MICROS)
+        request.tenant = {"tenant_id": tenant_id, "role": "OPERATOR"}
+        audit(request, "TENANT_REGISTERED_DEMO", "TENANT", tenant_id, using=OPERATOR)
+    return JsonResponse(
+        ack(
+            request,
+            identifier=tenant_id,
+            default_workspace_id=workspace,
+            demo_daily_max_cost_micros=DEMO_DAILY_MICROS,
+            demo_monthly_max_cost_micros=DEMO_MONTHLY_MICROS,
+        ),
+        status=201,
+    )
 
 
 @api.post("/auth/login", auth=None)
@@ -248,6 +449,8 @@ def login(request, data: schemas.Login):
         user_id = candidate["user_id"]
         set_context(tenant_id, user_id)
         session_id, token, csrf = uuid4(), secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        display = first(
+            "SELECT display_name FROM app.users WHERE id = %s", (user_id,))
         rows("""
             INSERT INTO app.web_sessions
                 (id, tenant_id, user_id, token_hash_sha256, csrf_token_hash_sha256, expires_at)
@@ -258,6 +461,7 @@ def login(request, data: schemas.Login):
     response = JsonResponse({
         "tenant_id": tenant_id, "default_workspace_id": candidate["default_workspace_id"],
         "role": candidate["role"], "csrf_token": csrf,
+        "user_display_name": display["display_name"] if display else "",
     })
     response.set_cookie(name, token, max_age=SESSION_SECONDS, secure=name == COOKIE,
                         httponly=True, samesite="Lax", path="/")
@@ -397,3 +601,8 @@ def revoke_secret(request, wsId: UUID, secretId: UUID):
         raise ProblemError(404)
     audit(request, "SECRET_REVOKED", "SECRET", secretId, workspace=wsId)
     return ack(request, identifier=secretId)
+
+
+api.add_router("", tickets_m9.router)
+api.add_router("", orders_m9.router)
+tickets_m9.register_operator_ticket_routes(api, operator_auth)

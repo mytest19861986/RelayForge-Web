@@ -1,0 +1,68 @@
+# RelayForge-Web — Staging stack (T-023). Staging ONLY, never production.
+# Step-by-step procedure: deploy/STAGING_RUNBOOK.md  |  Recovery: deploy/STAGING_ROLLBACK.md
+# All credentials come from deploy/staging.env (a filled copy of staging.env.example);
+# this file deliberately contains none.
+name: relayforge-staging
+
+x-app: &app
+  image: relayforge-app:staging
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile.app
+  env_file: staging.env
+  user: "10000:10000"          # enforce the image's non-root user at runtime too
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  networks: [staging_net]
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: staging.env      # POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
+    volumes:
+      - postgres_staging_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    networks: [staging_net]
+
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:8020:8000"  # loopback only — the single published port in this stack
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+  worker:
+    <<: *app
+    command: [python, -m, relayforge.workers.dispatcher, --worker-id, staging-worker-1]
+
+  # One-shot migration job (db_migrator reads DATABASE_ADMIN_URL); runs only
+  # with `docker compose --profile migrate run --rm migrate` — see RUNBOOK §5.
+  migrate:
+    <<: *app
+    command: [python, -m, relayforge.adapters.db_migrator]
+    restart: "no"
+    profiles: [migrate]
+
+networks:
+  staging_net:
+    name: relayforge_staging_net
+
+volumes:
+  postgres_staging_data:
+    name: relayforge_staging_pgdata
