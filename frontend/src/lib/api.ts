@@ -22,6 +22,7 @@ const FA_MESSAGES: Record<number, string> = {
   401: "نشست شما معتبر نیست؛ لطفاً دوباره وارد شوید.",
   403: "دسترسی به این بخش برای حساب شما مجاز نیست.",
   404: "موردی که درخواست کردید پیدا نشد.",
+  409: "درخواست با وضعیت فعلی فضای کاری سازگار نیست.",
   422: "اطلاعات ارسالی نامعتبر است؛ مقادیر فرم را بررسی کنید.",
   429: "درخواست‌های شما بیش از حد مجاز است؛ کمی صبر کنید و دوباره امتحان کنید.",
 };
@@ -38,6 +39,11 @@ async function detailOf(res: Response): Promise<string | null> {
     const body = await res.json();
     const d = body?.detail ?? body?.message ?? body?.error;
     if (typeof d === "string" && d.trim()) return d.trim();
+    // ProblemDetails payload: { error: { code, message_fa, suggested_action_fa } }
+    if (typeof body?.error?.message_fa === "string" && body.error.message_fa.trim()) {
+      const hint = body.error.suggested_action_fa;
+      return hint ? `${body.error.message_fa.trim()} — ${hint}` : body.error.message_fa.trim();
+    }
     // field errors: { "email": ["..."] } -> join first few
     if (body && typeof body === "object") {
       const parts: string[] = [];
@@ -66,6 +72,12 @@ async function request<T>(
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+  // توکن ضدجعل برای متدهای تغییردهنده — قرارداد بک‌اند (X-CSRFToken)
+  const method = (init.method ?? "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD") {
+    ensureCsrf();
+    if (csrfToken) headers.set("X-CSRFToken", csrfToken);
+  }
   const res = await fetch(`/api/v1${path}`, {
     ...init,
     headers,
@@ -77,6 +89,38 @@ async function request<T>(
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+/* ---------- توکن ضدجعل (CSRF) — الگوی double-submit ----------
+ * بک‌اند توکن CSRF خام را فقط در پاسخ /auth/login برمی‌گرداند و برای هر
+ * متد تغییردهنده هدر X-CSRFToken می‌خواهد. این مقدار یک نانس ضدجعل است،
+ * نه اعتبارنامه؛ برای مقاوم‌ماندن به refresh صفحه در یک کوکی نشستیِ
+ * قابل‌خواندن توسط جاوااسکریپت (همان الگوی کوکی csrftoken خود جنگو)
+ * نگه داشته می‌شود. صفر localStorage/sessionStorage؛ نشست اصلی فقط
+ * در کوکی HttpOnly سرور باقی می‌ماند.
+ */
+
+const CSRF_COOKIE = "rf_csrf";
+let csrfToken = "";
+
+function readCookie(name: string): string {
+  if (typeof document === "undefined") return "";
+  const row = document.cookie.split(/;\s*/).find((part) => part.startsWith(`${name}=`));
+  return row ? decodeURIComponent(row.slice(name.length + 1)) : "";
+}
+
+function ensureCsrf(): void {
+  if (!csrfToken) csrfToken = readCookie(CSRF_COOKIE);
+}
+
+export function setCsrfToken(token: string): void {
+  csrfToken = token;
+  if (typeof document === "undefined") return;
+  if (token) {
+    document.cookie = `${CSRF_COOKIE}=${encodeURIComponent(token)}; path=/; SameSite=Lax`;
+  } else {
+    document.cookie = `${CSRF_COOKIE}=; path=/; SameSite=Lax; max-age=0`;
+  }
 }
 
 /* ---------- auth contracts (Django /api/v1/auth/*) ---------- */
@@ -102,11 +146,14 @@ export interface SessionInfo {
   csrf_token: string;
 }
 
-export function login(input: LoginInput): Promise<SessionInfo> {
-  return request<SessionInfo>("/auth/login", {
+export async function login(input: LoginInput): Promise<SessionInfo> {
+  const session = await request<SessionInfo>("/auth/login", {
     method: "POST",
     body: JSON.stringify(input),
   });
+  // توکن ضدجعل این نشست را در حافظه/کوکی نانس نگه می‌داریم (نه اعتبارنامه)
+  setCsrfToken(session.csrf_token);
+  return session;
 }
 
 export function register(input: RegisterInput): Promise<unknown> {
@@ -116,8 +163,12 @@ export function register(input: RegisterInput): Promise<unknown> {
   });
 }
 
-export function logout(): Promise<void> {
-  return request<void>("/auth/logout", { method: "POST" });
+export async function logout(): Promise<void> {
+  try {
+    await request<void>("/auth/logout", { method: "POST" });
+  } finally {
+    setCsrfToken("");
+  }
 }
 
 /* ---------- P2-NEXT-002: dashboard contracts ---------- */
@@ -200,8 +251,8 @@ export function listSources(wsId: string): Promise<CursorPage<Source>> {
   return request<CursorPage<Source>>(`/workspaces/${wsId}/sources`);
 }
 
-export function createSource(wsId: string, input: SourceInput): Promise<unknown> {
-  return request<unknown>(`/workspaces/${wsId}/sources`, {
+export function createSource(wsId: string, input: SourceInput): Promise<{ identifier?: string; id?: string; webhook_token?: string }> {
+  return request<{ identifier?: string; id?: string; webhook_token?: string }>(`/workspaces/${wsId}/sources`, {
     method: "POST",
     body: JSON.stringify(input),
   });
@@ -245,6 +296,58 @@ export function createDestination(wsId: string, input: DestinationInput): Promis
   });
 }
 
+/** PATCH /workspaces/{ws}/destinations/{id} — ویرایش/حذف نرم (is_archived) */
+export interface DestinationPatch {
+  display_name?: string;
+  backlog_mode?: "NEW_ONLY" | "INCLUDE_BACKLOG";
+  is_enabled?: boolean;
+  is_archived?: boolean;
+}
+
+export function updateDestination(wsId: string, destId: string, patch: DestinationPatch): Promise<unknown> {
+  return request<unknown>(`/workspaces/${wsId}/destinations/${destId}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+/* --- گاوصندوق امن (secrets) — P2-NEXT-003 --- */
+
+export type SecretKind =
+  | "TELEGRAM_BOT_TOKEN"
+  | "BALE_BOT_TOKEN"
+  | "EITAA_API_TOKEN"
+  | "RUBIKA_BOT_TOKEN"
+  | "SOROUSH_BOT_TOKEN"
+  | "OPENAI_API_KEY"
+  | "GEMINI_API_KEY"
+  | "MEDIA_SEARCH_API_KEY"
+  | "WEBHOOK_SIGNING_SECRET";
+
+export interface VaultSecret {
+  id: string;
+  secret_kind: SecretKind;
+  label: string;
+  masked_hint: string;
+}
+
+export function listSecrets(wsId: string): Promise<CursorPage<VaultSecret>> {
+  return request<CursorPage<VaultSecret>>(`/workspaces/${wsId}/security/secrets`);
+}
+
+/** POST /security/secrets — ذخیرهٔ رمزنگاری‌شدهٔ اعتبارنامه؛ مقدار خام هرگز در JS ذخیره نمی‌شود. */
+export function createSecret(
+  wsId: string,
+  secret_kind: SecretKind,
+  label: string,
+  raw_secret: string,
+): Promise<VaultSecret> {
+  return request<VaultSecret>(`/workspaces/${wsId}/security/secrets`, {
+    method: "POST",
+    body: JSON.stringify({ secret_kind, label, raw_secret }),
+  });
+}
+
 /* --- مسیرها (routes) --- */
 
 export interface Route {
@@ -280,6 +383,32 @@ export function createRoute(wsId: string, input: RouteInput): Promise<unknown> {
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+/** PATCH /workspaces/{ws}/routes/{id} — روشن/خاموش و ویرایش مسیر */
+export interface RoutePatch {
+  display_name?: string;
+  is_enabled?: boolean;
+  policy?: RouteInput;
+}
+
+export function updateRoute(wsId: string, routeId: string, patch: RoutePatch): Promise<unknown> {
+  return request<unknown>(`/workspaces/${wsId}/routes/${routeId}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+/* --- گزارش اجرای خودکار (برای لاگ و وضعیت ارسال) --- */
+
+export interface AutomatedRun {
+  created_at: string;
+  run: Record<string, unknown>;
+  delivery_tasks: { id: string; status: string; remote_message_id: string | null }[];
+}
+
+export function automatedRuns(wsId: string): Promise<{ items: AutomatedRun[] }> {
+  return request<{ items: AutomatedRun[] }>(`/workspaces/${wsId}/reports/automated-runs`);
 }
 
 /* --- تیکت‌های پشتیبانی (کاربر) --- */

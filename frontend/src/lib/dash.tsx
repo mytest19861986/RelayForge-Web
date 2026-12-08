@@ -1,13 +1,15 @@
 "use client";
 
 /**
- * اجزای مشترک پوستهٔ داشبورد RelayForge (P2-NEXT-002).
+ * اجزای مشترک پوستهٔ داشبورد RelayForge (P2-NEXT-002 → P2-NEXT-003).
  * سبک بصری: سایدبار تیره ۲۸۰px + هدر شریکی + نوار پایین ۵ تبه روی موبایل.
+ * P2-NEXT-003: پشتیبانی از زیرمنوی بازشو (گروه «ارسال پیام‌ها») و
+ * تشخیص آیتم فعال بر اساس pathname + پارامترهای query (مثل ?view=).
  * بدون localStorage/sessionStorage؛ نشست فقط با کوکی HttpOnly سرور.
  */
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   LayoutDashboard,
@@ -15,16 +17,23 @@ import {
   LifeBuoy,
   ShoppingBag,
   Bell,
-  MoreHorizontal,
   Menu,
   LogOut,
   X,
+  ChevronDown,
 } from "lucide-react";
+
+export interface NavChild {
+  href: string;
+  label: string;
+}
 
 export interface NavItem {
   href: string;
   label: string;
   icon: typeof LayoutDashboard;
+  /** زیرمنوی بازشو (مثلاً گروه «ارسال پیام‌ها») */
+  children?: NavChild[];
 }
 
 export function statusColor(status: string): string {
@@ -129,6 +138,20 @@ export function StatusChip({ status }: { status: string }) {
   );
 }
 
+/** مقایسهٔ مستقل از ترتیب پارامترها: /dashboard?ws=a&view=b == /dashboard?view=b&ws=a */
+function urlsEqual(current: string, href: string): boolean {
+  const [pathA, queryA] = current.split("?");
+  const [pathB, queryB] = href.split("?");
+  if (pathA !== pathB) return false;
+  const a = new URLSearchParams(queryA ?? "");
+  const b = new URLSearchParams(queryB ?? "");
+  const keys = new Set([...a.keys(), ...b.keys()]);
+  for (const key of keys) {
+    if ((a.get(key) ?? "") !== (b.get(key) ?? "")) return false;
+  }
+  return true;
+}
+
 /** پوستهٔ داشبورد: سایدبار تیره (دسکتاپ) / کشویی + نوار پایین (موبایل) */
 export function DashboardShell({
   nav,
@@ -145,14 +168,24 @@ export function DashboardShell({
 }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
-  const router = useRouter();
+  const searchParams = useSearchParams();
+  const currentUrl = pathname + (searchParams.toString() ? `?${searchParams.toString()}` : "");
+  // گروه‌های باز: به‌صورت پیش‌فرض گروهِ حاوی آیتم فعال باز است
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
+  /** آیتم بدون query فعال است اگر pathname همان باشد؛ آیتم با query فقط با تطابق کامل (مسیر + پارامترها). */
+  const isActive = (href: string): boolean => {
+    if (href.includes("?")) return urlsEqual(currentUrl, href);
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
+  const groupActive = (item: NavItem): boolean =>
+    isActive(item.href) || (item.children?.some((child) => isActive(child.href)) ?? false);
+  const isGroupOpen = (item: NavItem) => openGroups[item.href] ?? groupActive(item);
+
+  // بستن کشویی موبایل با هر تغییر مسیر — حتی تغییر پارامتر query مثل ?view=
   useEffect(() => {
     setOpen(false);
-  }, [pathname]);
-
-  const isActive = (href: string) =>
-    pathname === href || pathname.startsWith(`${href}/`);
+  }, [pathname, searchParams]);
 
   const SidebarBody = (
     <div className="flex h-full flex-col">
@@ -179,20 +212,61 @@ export function DashboardShell({
         </button>
       </div>
       <nav className="dash-scroll flex-1 space-y-1 overflow-y-auto px-3 pb-4">
-        {nav.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-semibold transition ${
-              isActive(item.href)
-                ? "bg-dashAccent/15 text-dashOnDark shadow-[inset_3px_0_0_0_#ff6b6b]"
-                : "text-dashOnDarkMuted hover:bg-dashDark2 hover:text-dashOnDark"
-            }`}
-          >
-            <item.icon className="size-[18px] shrink-0" aria-hidden />
-            {item.label}
-          </Link>
-        ))}
+        {nav.map((item) =>
+          item.children ? (
+            <div key={item.href} className="rounded-xl">
+              <button
+                type="button"
+                aria-expanded={isGroupOpen(item)}
+                onClick={() => setOpenGroups((prev) => ({ ...prev, [item.href]: !isGroupOpen(item) }))}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-semibold transition ${
+                  groupActive(item)
+                    ? "bg-dashAccent/15 text-dashOnDark shadow-[inset_3px_0_0_0_#ff6b6b]"
+                    : "text-dashOnDarkMuted hover:bg-dashDark2 hover:text-dashOnDark"
+                }`}
+              >
+                <item.icon className="size-[18px] shrink-0" aria-hidden />
+                <span className="flex-1 text-start">{item.label}</span>
+                <ChevronDown
+                  className={`size-4 shrink-0 transition-transform ${isGroupOpen(item) ? "rotate-180" : ""}`}
+                  aria-hidden
+                />
+              </button>
+              {isGroupOpen(item) ? (
+                <div className="mb-1 mt-1 space-y-0.5 border-s border-white/10 ps-2 ms-[21px]">
+                  {item.children.map((child) => (
+                    <Link
+                      key={child.href}
+                      href={child.href}
+                      aria-current={isActive(child.href) ? "page" : undefined}
+                      className={`block rounded-lg px-3 py-2 text-[12.5px] transition ${
+                        isActive(child.href)
+                          ? "bg-dashAccent/15 font-bold text-dashOnDark"
+                          : "text-dashOnDarkMuted hover:bg-dashDark2 hover:text-dashOnDark"
+                      }`}
+                    >
+                      {child.label}
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={isActive(item.href) ? "page" : undefined}
+              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-semibold transition ${
+                isActive(item.href)
+                  ? "bg-dashAccent/15 text-dashOnDark shadow-[inset_3px_0_0_0_#ff6b6b]"
+                  : "text-dashOnDarkMuted hover:bg-dashDark2 hover:text-dashOnDark"
+              }`}
+            >
+              <item.icon className="size-[18px] shrink-0" aria-hidden />
+              <span className="flex-1 text-start">{item.label}</span>
+            </Link>
+          ),
+        )}
       </nav>
       {footerAction ? (
         <div className="border-t border-white/10 p-4">
@@ -255,25 +329,20 @@ export function DashboardShell({
 
       {/* نوار پایین موبایل */}
       <nav className="dash-tabbar fixed inset-x-0 bottom-0 z-30 flex border-t border-dashLine bg-dashSurface/95 backdrop-blur lg:hidden">
-        {bottomNav.map((item, i) => (
+        {bottomNav.map((item) => (
           <Link
             key={item.href}
             href={item.href}
+            aria-current={isActive(item.href) ? "page" : undefined}
             className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-[10px] font-semibold transition ${
               isActive(item.href) ? "text-dashAccentStrong" : "text-dashMuted"
             }`}
           >
             <item.icon className="size-5" aria-hidden />
             <span className="w-full truncate text-center">{item.label}</span>
-            {i === bottomNav.length - 1 ? (
-              <span className="absolute -top-1 right-1 size-1.5 rounded-full bg-dashAccent" aria-hidden />
-            ) : null}
           </Link>
         ))}
       </nav>
-
-      {/* رانتر پیش فرض برای استفادهٔ احتمالی آینده */}
-      <span className="hidden" aria-hidden>{router ? "" : ""}</span>
     </div>
   );
 }
