@@ -36,6 +36,17 @@ class DestinationInput(Schema):
     brand_identity_id: UUID | None = None
 
 
+HourMinute = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+
+
+class QuietHoursPatch(Schema):
+    """P2-NEXT-005: ساعات سکوت — نگه‌داشتن پیام‌ها در صف در بازهٔ شبانهٔ مقصد."""
+
+    enabled: Annotated[bool, Field(strict=True)] = False
+    start: HourMinute = "23:00"
+    end: HourMinute = "07:00"
+
+
 class DestinationPatch(Schema):
     secret_id: UUID | None = None
     brand_identity_id: UUID | None = None
@@ -43,6 +54,10 @@ class DestinationPatch(Schema):
     backlog_mode: Backlog | None = None
     is_enabled: Annotated[bool, Field(strict=True)] | None = None
     is_archived: Annotated[bool, Field(strict=True)] | None = None
+    # P2-NEXT-005: سیاست انتشار این مقصد — در capabilities_json ادغام و ذخیره می‌شود.
+    publish_interval_minutes: Annotated[int, Field(strict=True, ge=0, le=10080)] | None = None
+    quiet_hours: QuietHoursPatch | None = None
+    daily_send_cap: Annotated[int, Field(strict=True, ge=0, le=100000)] | None = None
 
 
 class SourcePatch(Schema):

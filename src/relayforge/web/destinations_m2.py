@@ -38,6 +38,25 @@ def destinations(request, wsId: UUID, limit: int = 50, cursor: UUID | None = Non
     """, (wsId, cursor, cursor, limit + 1)), limit)
 
 
+@router.get("/workspaces/{wsId}/destinations/queue-counts")
+def destination_queue_counts(request, wsId: UUID):
+    """P2-NEXT-005: شمارندهٔ زندهٔ صف — تعداد پیام‌های منتظر هر مقصد.
+
+    وضعیت‌های «در انتظار» همان وضعیت‌هایی است که پاک‌سازی صف لغو می‌کند
+    (PENDING / SCHEDULED / READY / RETRY_WAIT). این مسیر باید قبل از
+    مسیرهای {destId} ثبت شود تا در تطبیق الگوی مسیر، اولویت داشته باشد.
+    """
+    require_workspace(wsId)
+    items = rows("""
+        SELECT destination_id, count(*) AS queued
+        FROM app.delivery_tasks
+        WHERE workspace_id = %s AND destination_id IS NOT NULL
+          AND status IN ('PENDING', 'SCHEDULED', 'READY', 'RETRY_WAIT')
+        GROUP BY destination_id ORDER BY destination_id
+    """, (wsId,))
+    return {"items": items}
+
+
 @router.post("/workspaces/{wsId}/destinations")
 def add_destination(request, wsId: UUID, data: dto.DestinationInput):
     require_permission(request, "manage_workspaces")
@@ -76,6 +95,16 @@ def patch_destination(request, wsId: UUID, destId: UUID, data: dto.DestinationPa
         rekey or data.is_archived or destination["publish_verified_at"] is None
     ):
         raise ProblemError(409, "DESTINATION_PUBLISH_NOT_VERIFIED")
+    # P2-NEXT-005: سیاست انتشار (فاصلهٔ انتشار / ساعات سکوت / سقف روزانه) در
+    # capabilities_json ادغام می‌شود؛ فقط فیلدهای ارسال‌شدهٔ صریح بازنویسی می‌شوند.
+    # سیاست خالی به‌صورت '{}' ادغام می‌شود (ادغام با NULL خروجی NULL می‌دهد).
+    policy = {}
+    if "publish_interval_minutes" in data.model_fields_set:
+        policy["publish_interval_minutes"] = data.publish_interval_minutes
+    if "quiet_hours" in data.model_fields_set and data.quiet_hours is not None:
+        policy["quiet_hours"] = data.quiet_hours.model_dump()
+    if "daily_send_cap" in data.model_fields_set:
+        policy["daily_send_cap"] = data.daily_send_cap
     rows("""
         UPDATE app.destinations SET display_name = COALESCE(%s, display_name),
             backlog_mode = COALESCE(%s, backlog_mode), is_archived = COALESCE(%s, is_archived),
@@ -83,10 +112,11 @@ def patch_destination(request, wsId: UUID, destId: UUID, data: dto.DestinationPa
             secret_id = COALESCE(%s, secret_id),
             publish_verified_at = CASE WHEN %s THEN NULL ELSE publish_verified_at END,
             brand_identity_id = CASE WHEN %s THEN %s ELSE brand_identity_id END,
+            capabilities_json = COALESCE(capabilities_json, '{}'::jsonb) || %s::jsonb,
             updated_at = clock_timestamp() WHERE id = %s
     """, (data.display_name, data.backlog_mode, data.is_archived, bool(data.is_archived) or rekey,
           data.is_enabled, data.secret_id, rekey, "brand_identity_id" in data.model_fields_set,
-          data.brand_identity_id, destId))
+          data.brand_identity_id, Jsonb(policy or {}), destId))
     audit(request, "DESTINATION_UPDATED", "DESTINATION", destId, workspace=wsId)
     return ack(request, identifier=destId)
 
