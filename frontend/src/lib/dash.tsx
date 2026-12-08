@@ -263,7 +263,7 @@ export function DashboardShell({
               }`}
             >
               <item.icon className="size-[18px] shrink-0" aria-hidden />
-              <span className="flex-1 text-start">{item.label}</span>
+              {item.label}
             </Link>
           ),
         )}
