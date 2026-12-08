@@ -541,7 +541,8 @@ def automated_runs(request, wsId: UUID):
     items = rows("""
         SELECT o.payload_json AS run,o.created_at,coalesce((
             SELECT jsonb_agg(jsonb_build_object('id', t.id, 'status', t.status,
-                'remote_message_id', t.remote_message_id) ORDER BY t.id)
+                'remote_message_id', t.remote_message_id,
+                'destination_id', t.destination_id) ORDER BY t.id)
             FROM app.delivery_tasks t
             WHERE t.publication_version_id=(o.payload_json->>'publication_version_id')::uuid
         ), '[]'::jsonb) AS delivery_tasks
