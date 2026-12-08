@@ -95,6 +95,21 @@ body {
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.25rem);
 }
 
+/* اهداف لمسی موبایل (P2-NEXT-003): حداقل ۴۴px ارتفاع برای دکمه‌ها/لینک‌ها/
+   برچسب‌های ورودی داخل بدنهٔ داشبورد — چک‌باکس و رادیو داخل برچسب خودشان
+   ناحیهٔ لمسی کامل برچسب را می‌گیرند. */
+@media (max-width: 767px) {
+  .dash-body main button,
+  .dash-body main a,
+  .dash-body main label {
+    min-height: 44px;
+  }
+  .dash-body main label:has(> input[type="checkbox"], > span > input[type="checkbox"]) {
+    display: flex;
+    align-items: center;
+  }
+}
+
 /* سایدبار ثابت دسکتاپ؛ کشویی روی موبایل */
 .dash-sidebar {
   background: var(--dash-dark);
