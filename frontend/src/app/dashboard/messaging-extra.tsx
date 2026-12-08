@@ -10,10 +10,12 @@
  *   قوانین جایگزینی سراسری؛ واترمارک متنی/تصویری (متن، موقعیت، شفافیت)؛
  *   پیش‌نمایش زندهٔ کنار هم: «متن اصلی نمونه» در برابر «خروجی نهایی تبدیل‌شده».
  * - استودیو هوشمند (?view=ai-studio): اسکلت آمادهٔ گام بعدی.
- * - لاگ و وضعیت ارسال (?view=logs): دادهٔ واقعی گزارش اجرای خودکار مسیرها.
+ * - لاگ و وضعیت ارسال (?view=logs): دادهٔ واقعی گزارش اجرای خودکار مسیرها؛
+ *   P2-NEXT-005: فیلتر روی هر مقصد + فیلتر خودکار ?dest= از دکمهٔ «مشاهدهٔ گزارش».
  */
 
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Sparkles,
   Type,
@@ -27,9 +29,18 @@ import {
   Repeat,
   Droplets,
   Braces,
+  Filter,
+  X,
 } from "lucide-react";
 import { EmptyState } from "@/lib/dash";
-import { ApiError, automatedRuns, listSecrets, type AutomatedRun } from "@/lib/api";
+import {
+  ApiError,
+  automatedRuns,
+  listSecrets,
+  listDestinations,
+  type AutomatedRun,
+  type Destination,
+} from "@/lib/api";
 
 const inputCls =
   "w-full rounded-lg border border-dashLine bg-dashSurface2 px-3 py-2.5 text-xs text-dashInk outline-none transition focus:border-lavender";
@@ -483,7 +494,7 @@ export function AiStudioView({ wsId }: { wsId: string }) {
             انتخاب بین سرویس‌های هوش مصنوعی (کلید OpenAI یا Gemini) برای بازنویسی و خلاصه‌سازی.
           </p>
           <p className="mt-3 rounded-lg bg-dashSurface2 px-3 py-2 text-[11px] text-dashMuted">
-            گاوصندوق امن فضای کاری:{" "}
+            گاوصندوق امن فضای کاری: {" "}
             {secretCount === null ? "در حال بررسی…" : `${secretCount} اعتبارنامهٔ ذخیره‌شده`}
           </p>
         </div>
@@ -538,18 +549,45 @@ const DELIVERY_FA: Record<string, string> = {
 };
 
 export function LogsView({ wsId }: { wsId: string }) {
+  const params = useSearchParams();
+  /** P2-NEXT-005: فیلتر خودکار روی یک مقصد (?view=logs&dest=...) از دکمهٔ «مشاهدهٔ گزارش» */
+  const destParam = params.get("dest") ?? "";
+  const [destFilter, setDestFilter] = useState<string>(destParam);
   const [runs, setRuns] = useState<AutomatedRun[] | null>(null);
+  const [destinations, setDestinations] = useState<Destination[]>([]);
   const [err, setErr] = useState("");
+
+  useEffect(() => {
+    setDestFilter(destParam);
+  }, [destParam]);
 
   useEffect(() => {
     let alive = true;
     automatedRuns(wsId)
       .then((r) => alive && setRuns(r.items))
       .catch((e) => alive && setErr(e instanceof ApiError ? e.message : "خطا در بارگذاری گزارش ارسال"));
+    listDestinations(wsId)
+      .then((d) => alive && setDestinations(d.items))
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
   }, [wsId]);
+
+  /** نام نمایشی مقصدِ فیلترشده */
+  const filterLabel = useMemo(() => {
+    const d = destinations.find((x) => x.id === destFilter);
+    return d ? `${d.display_name}` : "";
+  }, [destinations, destFilter]);
+
+  /** اجراهای دارای وظیفهٔ تحویل برای مقصدِ فیلترشده */
+  const shownRuns = useMemo(() => {
+    if (runs === null) return null;
+    if (!destFilter) return runs;
+    return runs.filter((run) =>
+      run.delivery_tasks.some((t) => t.destination_id === destFilter),
+    );
+  }, [runs, destFilter]);
 
   return (
     <section>
@@ -561,21 +599,75 @@ export function LogsView({ wsId }: { wsId: string }) {
         آخرین اجراهای خودکار مسیرها و وضعیت تحویل هر پیام.
       </p>
 
+      {/* فیلتر مقصد (P2-NEXT-005) — با ورود از دکمهٔ «مشاهدهٔ گزارش» به‌صورت خودکار تنظیم می‌شود */}
+      <div className="mt-3 rounded-xl border border-dashLine bg-dashSurface p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1.5 text-[11px] font-bold text-dashMuted">
+            <Filter className="size-3.5" aria-hidden />
+            فیلتر روی مقصد
+          </span>
+          <select
+            value={destFilter}
+            onChange={(e) => setDestFilter(e.target.value)}
+            className={`${inputCls} max-w-[260px] flex-1`}
+            aria-label="فیلتر گزارش روی مقصد"
+          >
+            <option value="">همهٔ مقصدها</option>
+            {destinations.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.platform === "TELEGRAM"
+                  ? "تلگرام"
+                  : d.platform === "BALE"
+                    ? "بله"
+                    : d.platform === "EITAA"
+                      ? "ایتا"
+                      : d.platform === "RUBIKA_EXPERIMENTAL"
+                        ? "روبیکا"
+                        : "سروش"}{" "}
+                — {d.display_name}
+              </option>
+            ))}
+          </select>
+          {destFilter ? (
+            <button
+              type="button"
+              onClick={() => setDestFilter("")}
+              className="flex min-h-9 items-center gap-1 rounded-lg border border-dashLine px-3 py-1.5 text-[11px] font-bold text-dashMuted transition hover:border-lavender"
+            >
+              <X className="size-3.5" aria-hidden />
+              حذف فیلتر
+            </button>
+          ) : null}
+        </div>
+        {destFilter ? (
+          <p className="mt-2 text-[11px] leading-5 text-dashMuted">
+            گزارش‌ها فقط روی مقصد «{filterLabel}» محدود شده‌اند؛ فقط اجراهایی نمایش داده می‌شوند که
+            وظیفهٔ تحویلی برای این مقصد دارند.
+          </p>
+        ) : null}
+      </div>
+
       {err ? (
         <div className="mt-3">
           <EmptyState text={err} />
         </div>
-      ) : runs === null ? (
+      ) : shownRuns === null ? (
         <div className="mt-4">
           <EmptyState text="در حال بارگذاری گزارش…" />
         </div>
-      ) : runs.length === 0 ? (
+      ) : shownRuns.length === 0 ? (
         <div className="mt-4">
-          <EmptyState text="هنوز اجرای خودکار ثبت نشده است؛ با فعال‌سازی مسیرهای انتقال، گزارش‌ها اینجا نمایش داده می‌شوند." />
+          <EmptyState
+            text={
+              destFilter
+                ? "برای این مقصد هنوز اجرایی ثبت نشده است."
+                : "هنوز اجرای خودکار ثبت نشده است؛ با فعال‌سازی مسیرهای انتقال، گزارش‌ها اینجا نمایش داده می‌شوند."
+            }
+          />
         </div>
       ) : (
         <ul className="mt-4 space-y-2">
-          {runs.slice(0, 20).map((run, i) => (
+          {shownRuns.slice(0, 20).map((run, i) => (
             <li key={i} className="rounded-xl border border-dashLine bg-dashSurface p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="flex items-center gap-1.5 text-xs font-bold">
@@ -589,20 +681,22 @@ export function LogsView({ wsId }: { wsId: string }) {
               </div>
               {run.delivery_tasks.length ? (
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  {run.delivery_tasks.map((task) => (
-                    <span
-                      key={task.id}
-                      className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
-                        task.status === "SENT" || task.status === "DELIVERED"
-                          ? "bg-mint/10 text-mint"
-                          : task.status === "FAILED"
-                            ? "bg-rose/10 text-rose"
-                            : "bg-dashSurface2 text-dashMuted"
-                      }`}
-                    >
-                      {DELIVERY_FA[task.status] ?? task.status}
-                    </span>
-                  ))}
+                  {run.delivery_tasks
+                    .filter((task) => !destFilter || task.destination_id === destFilter)
+                    .map((task) => (
+                      <span
+                        key={task.id}
+                        className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+                          task.status === "SENT" || task.status === "DELIVERED"
+                            ? "bg-mint/10 text-mint"
+                            : task.status === "FAILED"
+                              ? "bg-rose/10 text-rose"
+                              : "bg-dashSurface2 text-dashMuted"
+                        }`}
+                      >
+                        {DELIVERY_FA[task.status] ?? task.status}
+                      </span>
+                    ))}
                 </div>
               ) : (
                 <p className="mt-2 text-[11px] text-dashMuted">بدون وظیفهٔ تحویل</p>
